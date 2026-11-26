@@ -190,7 +190,9 @@ def _image_sums(
 
 
 def _settings_key(settings: dict) -> str:
-    return json.dumps({k: v for k, v in settings.items() if k != "cover_names"}, sort_keys=True)
+    # Stage-2 options do not change the per-image sums, so caches from 0.1 stay valid.
+    skip = ("cover_names", "robust")
+    return json.dumps({k: v for k, v in settings.items() if k not in skip}, sort_keys=True)
 
 
 def fit(
@@ -200,6 +202,7 @@ def fit(
     strata: str | ee.Image | None = "worldcover",
     slope_classes: Sequence[float] = SLOPE_CLASSES,
     degree: int = 2,
+    robust: bool = True,
     samples_per_stratum: int = 500,
     min_pixels: int = 100,
     min_images: int = 10,
@@ -236,6 +239,9 @@ def fit(
         Slope class edges in degrees (default 5-25, 25-40, 40-60).
     degree : int
         Degree of the polynomial in solar zenith (lowered when the zenith range is narrow).
+    robust : bool
+        Down-weight outlying images with Tukey's biweight in the curve fit (default). False keeps
+        only the inverse-variance weights, for comparison (see :func:`topocorr.stack.fit_curve`).
     samples_per_stratum : int
         Pixels drawn per stratum and image.
     min_pixels : int
@@ -280,6 +286,7 @@ def fit(
         "cover_names": cover_names,
         "slope_classes": list(edges),
         "degree": int(degree),
+        "robust": bool(robust),
         "samples_per_stratum": int(samples_per_stratum),
         "min_pixels": int(min_pixels),
         "min_images": int(min_images),
