@@ -11,7 +11,9 @@ import pytest
 import synthetic as syn
 
 from topocorr import _reference as ref
-from topocorr.artefact import OUTPUT_BANDS
+from topocorr import status as st
+from topocorr.artefact import BRACKET_SE, OUTPUT_BANDS
+from topocorr.model import HANSEN
 
 pytestmark = pytest.mark.ee
 
@@ -94,8 +96,12 @@ def test_diagnose_matches_the_reference(setup):
             for t, (z, a) in enumerate(zip(ZENITH, AZIMUTH, strict=True))
         ]  # fmt: skip
     )
-    d = syn.fetch(out.addBands(ter).addBands(flags), N, margin=1)
+    loss_year = ee.Image(HANSEN).select(["lossyear"], ["loss_year"]).unmask(0)
+    d = syn.fetch(out.addBands(ter).addBands(flags).addBands(loss_year), N, margin=1)
     slope, aspect = d["slope"][IN], d["aspect"][IN]
+    first, last = int(TIMES.min()), int(TIMES.max())
+    year_lost = 2000 + d["loss_year"][IN]
+    forest_loss = (d["loss_year"][IN] > 0) & (year_lost >= first) & (year_lost <= last)
     code = np.where(slope < 25, 11, np.where(slope < 40, 12, 13))
     got = {k: d[k][IN] for k in OUTPUT_BANDS}
     checked = 0
@@ -104,15 +110,29 @@ def test_diagnose_matches_the_reference(setup):
                            for t in range(TIMES.size)])  # fmt: skip
         if usable.sum() < 12:
             assert got["risk_class"][i, j] == 0
+            assert int(got["status"][i, j]) & st.FEW_OBS
             continue
         s_ij, a_ij = np.full(TIMES.size, slope[i, j]), np.full(TIMES.size, aspect[i, j])
         ci = ref.cos_i(ZENITH, AZIMUTH, s_ij, a_ij)
-        bands, c = {}, {}
+        bands, c, c_low, c_high, zrange = {}, {}, {}, {}, {}
+        k = int(code[i, j])
         for b, name in ((3, "nir"), (2, "red")):
             veg = 1 + GREENING.get(name, 0.0) * (TIMES - T0)
             bands[name] = (ci + _c(b, ZENITH)) * BRIGHTNESS * veg * 0.3
-            c[name] = model.c(name, int(code[i, j]), ZENITH)
-        exp = ref.diagnose_pixel(TIMES, bands, ci, ZENITH, c, usable=usable)
+            c[name] = model.c(name, k, ZENITH)
+            curve = model.curve(name, k)
+            c_low[name] = c[name] - BRACKET_SE * curve.se(ZENITH)
+            c_high[name] = c[name] + BRACKET_SE * curve.se(ZENITH)
+            zrange[name] = (curve.zmin, curve.zmax)
+        exp = ref.diagnose_pixel(
+            TIMES, bands, ci, ZENITH, c, usable=usable, min_obs=12, c_low=c_low, c_high=c_high,
+            zenith_range=zrange, fallback=any(model.used[b][k] != k for b in ("nir", "red")),
+            sun_both_sides=model.sun_both_sides, forest_loss=bool(forest_loss[i, j]),
+        )  # fmt: skip
+        assert int(got["status"][i, j]) == exp["status"], (i, j, st.decode(exp["status"]))
+        if abs(exp["observed_trend"]) > 0.001:
+            assert got["share_low"][i, j] == pytest.approx(exp["share_low"], rel=0.02, abs=0.01)
+            assert got["share_high"][i, j] == pytest.approx(exp["share_high"], rel=0.02, abs=0.01)
         assert got["observed_trend"][i, j] == pytest.approx(exp["observed_trend"], abs=2e-4)
         assert got["drift_trend"][i, j] == pytest.approx(exp["drift_trend"], abs=2e-4)
         assert got["illumination_trend"][i, j] == pytest.approx(exp["illumination_trend"], abs=2e-4)
@@ -145,6 +165,29 @@ def test_flat_ground_has_no_artefact(setup):
     expected = ref.theil_sen(TIMES, ref.deseasonalise(TIMES, cos_z))
     np.testing.assert_allclose(d["geometry_trend"][IN], expected, atol=1e-5)
     assert np.isin(d["risk_class"][IN], (1, 4)).all()
+
+
+def test_status_and_mask_unassessed_leave_the_0_1_bands_unchanged(setup):
+    """status is added; mask_unassessed masks risk_class only where a blocking bit is set."""
+    import topocorr
+
+    elev, images, model = setup
+    out = topocorr.diagnose(images, model, dem=elev, min_obs=30)  # min_obs 30: some pixels too few
+    masked = topocorr.diagnose(images, model, dem=elev, min_obs=30, mask_unassessed=True)
+    assert out.get("tc_mask_unassessed").getInfo() == 0
+    assert masked.get("tc_mask_unassessed").getInfo() == 1
+    d0, d1 = syn.fetch(out, N, margin=1), syn.fetch(masked, N, margin=1)
+    status = d0["status"][IN].astype(int)
+    blocking = ~st.assessable(status)
+    assert blocking.any() and (~blocking).any()
+    for band in OUTPUT_BANDS:
+        if band != "risk_class":
+            np.testing.assert_array_equal(d1[band][IN], d0[band][IN])
+    risk0, risk1 = d0["risk_class"][IN], d1["risk_class"][IN]
+    np.testing.assert_array_equal(risk1[~blocking], risk0[~blocking])
+    valid = syn.fetch(masked.select("risk_class").mask().rename("valid"), N, margin=1)["valid"][IN]
+    assert np.all(valid[blocking] == 0) and np.all(valid[~blocking] == 1)
+    assert np.all(risk0[blocking] == 0)  # without sun on both sides, 0.1 already gave class 0
 
 
 def test_diagnose_checks_its_arguments(setup):

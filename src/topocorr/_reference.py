@@ -328,6 +328,14 @@ def diagnose_pixel(
     harmonics: int = 2,
     trend_threshold: float = 0.001,
     usable: np.ndarray | None = None,
+    min_obs: int = 0,
+    c_low: dict[str, np.ndarray] | None = None,
+    c_high: dict[str, np.ndarray] | None = None,
+    zenith_range: dict[str, tuple[float, float]] | None = None,
+    has_curve: bool = True,
+    fallback: bool = False,
+    sun_both_sides: bool = False,
+    forest_loss: bool = False,
 ) -> dict[str, float]:
     """Observed trend of one pixel and the two illumination parts of it, as topocorr.diagnose does.
 
@@ -345,7 +353,17 @@ def diagnose_pixel(
     Shares are these trends divided by the observed trend; the risk class uses the drift share.
     Acquisitions where ``usable`` is False (by default: self-shadow, cos i <= 0) are left out,
     as topocorr.diagnose leaves out flagged pixels.
+
+    The keyword arguments after ``usable`` give the ``status`` value (:mod:`topocorr.status`):
+    ``min_obs`` (fewer usable observations set ``few_obs``; the risk class is then 0, as in
+    topocorr.diagnose); ``c_low`` and ``c_high``, c per band and acquisition at the two ends of
+    the bracket (``share_low`` and ``share_high`` as topocorr.diagnose computes them; without
+    them both are NaN); ``zenith_range``, the fitted zenith range of each band's curve (for
+    ``zenith_outside``); and the pixel's ``has_curve``, ``fallback``, ``sun_both_sides`` and
+    ``forest_loss`` conditions.
     """
+    from .status import status_code
+
     names = INDICES[index_name]
     keep = np.asarray(cos_incidence) > 0 if usable is None else np.asarray(usable, dtype=bool)
     years = np.asarray(years, dtype="float64")[keep]
@@ -359,12 +377,54 @@ def diagnose_pixel(
     def trend(values):
         return theil_sen(years, deseasonalise(years, values, harmonics))
 
+    def drift_with(cc):
+        """Return the drift trend with another c (flat reflectance re-estimated, as diagnose)."""
+        f = {b: illumination_factor(cos_incidence, zenith, cc[b]) for b in names}
+        fl = {b: float(np.median(bands[b] / f[b])) for b in names}
+        return trend(index(index_name, {b: f[b] * fl[b] for b in names}))
+
     obs_trend = trend(index(index_name, bands))
     drift = trend(index(index_name, {b: factor[b] * flat[b] for b in names}))
     total = obs_trend - trend(index(index_name, {b: bands[b] / factor[b] for b in names}))
 
     def share(x):
         return x / obs_trend if obs_trend != 0 else float("nan")
+
+    share_low = share_high = float("nan")
+    if c_low is not None and c_high is not None:
+        ends = []
+        for cc in (c_low, c_high):
+            cc = {
+                b: np.broadcast_to(np.asarray(cc[b], dtype="float64"), keep.shape)[keep]
+                for b in names
+            }
+            ends.append(share(drift_with({b: np.maximum(cc[b], 0.0) for b in names})))
+        central = share(drift)
+        share_low = float(np.nanmin([*ends, central]))
+        share_high = float(np.nanmax([*ends, central]))
+    outside = 0.0
+    if zenith_range is not None and years.size:
+        out = np.zeros(years.size, dtype=bool)
+        for b in names:
+            zmin, zmax = zenith_range[b]
+            out |= (zenith < zmin) | (zenith > zmax)
+        outside = float(out.mean())
+    n_obs = int(years.size)
+    risk = risk_class(share(drift), obs_trend, trend_threshold) if n_obs >= min_obs else 0
+    status = status_code(
+        n_obs=n_obs,
+        min_obs=min_obs,
+        has_curve=has_curve,
+        sun_both_sides=sun_both_sides,
+        share=share(drift),
+        observed_trend=obs_trend,
+        fallback=fallback,
+        zenith_outside_share=outside,
+        share_low=share_low,
+        share_high=share_high,
+        trend_threshold=trend_threshold,
+        forest_loss=forest_loss,
+    )
 
     return {
         "observed_trend": obs_trend,
@@ -374,5 +434,9 @@ def diagnose_pixel(
         "geometry_trend": trend(cos_incidence),
         "drift_share": share(drift),
         "illumination_share": share(total),
-        "risk_class": risk_class(share(drift), obs_trend, trend_threshold),
+        "share_low": share_low,
+        "share_high": share_high,
+        "risk_class": risk,
+        "n_obs": n_obs,
+        "status": status,
     }

@@ -35,3 +35,7 @@
 ## Flags
 
 ::: topocorr.flags
+
+## Applicability status
+
+::: topocorr.status

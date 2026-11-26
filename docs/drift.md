@@ -29,6 +29,28 @@ annual harmonics and fits Theil-Sen trends:
 | `geometry_trend` | trend of the illumination geometry |
 | `risk_class` | from the drift share: low, medium, high, no trend (observed trend below 0.001 per year), not assessable |
 | `n_obs` | clear observations used |
+| `status` | where and why the test is unsupported (bits below); 0 when no condition applies |
+
+`status` separates "not assessable" from "low risk". Its first four bits are **blocking**: the
+drift share cannot be assessed there. The other four are **cautions**: the share is computed but
+rests on a weaker basis.
+
+| Bit | Name | Kind | Meaning |
+|---|---|---|---|
+| 1 | `few_obs` | blocking | fewer usable observations than `min_obs` |
+| 2 | `no_curve` | blocking | no usable c curve for a band of the index in the pixel's stratum |
+| 4 | `sun_both_sides` | blocking | the sun is north of the tile in some images and south in others (near the equator) |
+| 8 | `no_share` | blocking | enough observations, but no defined drift share |
+| 16 | `fallback_curve` | caution | a band uses its land cover's curve over all slope classes |
+| 32 | `zenith_outside` | caution | over 10 % of the observations lie outside the curve's fitted zenith range |
+| 64 | `unstable_c` | caution | the share bracket spans more than one risk class (also when the observed trend is near zero) |
+| 128 | `forest_loss` | caution | Hansen forest loss recorded in a year of the series (from 2001) |
+
+`topocorr.status.decode(value)` names the bits; `topocorr.status.assessable(value)` is False where a
+blocking bit is set. In 0.2, `risk_class` is computed as in 0.1; `diagnose(...,
+mask_unassessed=True)` masks it where a blocking bit is set, and this becomes the default in 0.3.
+Without the sun on both sides, pixels with a blocking bit already have risk class 0 (not
+assessable); with it, `diagnose` warns that the classes it keeps there are not low risk.
 
 The drift artefact can create or flip a trend with no vegetation change; the risk class is based on
 it. The total illumination effect also contains the scaling of a real trend: on a steep shaded slope

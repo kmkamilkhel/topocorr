@@ -10,7 +10,7 @@ standard terrain corrections.
 ['self_shadow', 'steep']
 """
 
-from . import flags
+from . import flags, status
 from .artefact import diagnose
 from .comparison import compare, load_tables
 from .comparison_export import compare_export
@@ -36,4 +36,5 @@ __all__ = [
     "load_tables",
     "masks",
     "normalized_difference",
+    "status",
 ]
