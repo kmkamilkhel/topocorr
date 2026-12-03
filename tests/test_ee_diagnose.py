@@ -172,8 +172,9 @@ def test_status_and_mask_unassessed_leave_the_0_1_bands_unchanged(setup):
     import topocorr
 
     elev, images, model = setup
-    out = topocorr.diagnose(images, model, dem=elev, min_obs=30)  # min_obs 30: some pixels too few
-    masked = topocorr.diagnose(images, model, dem=elev, min_obs=30, mask_unassessed=True)
+    # n_obs ranges from 30 to 36 on this stack: min_obs 34 leaves some pixels with too few
+    out = topocorr.diagnose(images, model, dem=elev, min_obs=34)
+    masked = topocorr.diagnose(images, model, dem=elev, min_obs=34, mask_unassessed=True)
     assert out.get("tc_mask_unassessed").getInfo() == 0
     assert masked.get("tc_mask_unassessed").getInfo() == 1
     d0, d1 = syn.fetch(out, N, margin=1), syn.fetch(masked, N, margin=1)
