@@ -20,6 +20,13 @@ the drift share: 1 low (|share| < 0.2), 2 medium (≤ 0.5), 3 high (> 0.5), 4 no
 trend| below ``trend_threshold``), 0 not assessable (too few observations, a band of the index
 without a usable curve in the pixel's stratum, or no defined share).
 
+``status`` says where and why the test is unsupported (bits of :mod:`topocorr.status`): four
+blocking reasons (too few observations, no usable curve, sun on both sides of the tile, no defined
+share), whose pixels are not assessable and must not be read as low risk, and four cautions
+(land-cover fallback curve, observations outside the curve's zenith range, a bracket that spans
+more than one risk class, recorded forest loss). ``risk_class`` is computed as in 0.1;
+``mask_unassessed=True`` masks it where a blocking reason applies.
+
 ``geometry_trend`` is the Theil–Sen slope of the deseasonalised cos i. The interval ``share_low`` to
 ``share_high`` brackets the drift share: the drift artefact repeated with c ± :data:`BRACKET_SE`
 standard errors of the stage-2 curve, spanning those two results and the central one. The bracket
@@ -37,9 +44,10 @@ from collections.abc import Mapping
 import ee
 
 from . import flags as _flags
+from . import status as _status
 from ._reference import INDICES, RISK_LIMITS
 from .masking import SHADOW_SEARCH, _check_shadow_search, mask_bands
-from .model import model_strata, strata_image
+from .model import HANSEN, model_strata, strata_image
 from .sensors import BANDS
 from .stack import SENSOR_FAMILIES, Curve, StackModel
 from .terrain import TERRAIN_SCALE, terrain
@@ -58,6 +66,7 @@ OUTPUT_BANDS = (
     "illumination_share",
     "risk_class",
     "n_obs",
+    "status",
 )
 """Bands of the image returned by :func:`diagnose`."""
 
@@ -146,6 +155,8 @@ def diagnose(
     min_obs: int = 20,
     trend_threshold: float = 0.001,
     shadow_search: int | None = None,
+    status: bool = True,
+    mask_unassessed: bool = False,
 ) -> ee.Image:
     """Map how much of each pixel's index trend comes from illumination (drift and total).
 
@@ -168,12 +179,24 @@ def diagnose(
         |observed trend| (index units per year) below which the risk class is 4, "no trend".
     shadow_search : int, optional
         Hill-shadow search distance in pixels; by default the model's value.
+    status : bool
+        Add the ``status`` band (default). With False the image is the 0.1 output: the bands of
+        :data:`OUTPUT_BANDS` without ``status`` and no ``tc_mask_unassessed`` property, which saves
+        the band's computation.
+    mask_unassessed : bool
+        Mask ``risk_class`` where ``status`` has a blocking bit (:data:`topocorr.status.BLOCKING`).
+        False by default in 0.2, which keeps ``risk_class`` as in 0.1; the default becomes True
+        in 0.3. With False, pixels with a blocking reason are not assessable even where their
+        ``risk_class`` is 1-4 (this happens only where the sun is on both sides of the tile;
+        ``diagnose`` then warns).
 
     Returns
     -------
     ee.Image
-        Bands :data:`OUTPUT_BANDS` on the 30 m grid of the first image; properties
-        ``tc_index``, ``tc_harmonics``, ``tc_min_obs`` and ``tc_sun_both_sides`` (1 when a
+        Bands :data:`OUTPUT_BANDS` (without ``status`` when ``status=False``) on the 30 m grid
+        of the first image; properties
+        ``tc_index``, ``tc_harmonics``, ``tc_min_obs``, ``tc_mask_unassessed`` and
+        ``tc_sun_both_sides`` (1 when a
         model's images have the sun north of the tile in some images and south of it in others,
         :attr:`topocorr.StackModel.sun_both_sides`; ``diagnose`` then warns, as the
         artefact estimate rests on one c(zenith) curve that does not follow per-image c there).
@@ -184,8 +207,12 @@ def diagnose(
         raise ValueError("harmonics must be 1, 2 or 3")
     if int(min_obs) < 2 * int(harmonics) + 3:
         raise ValueError("min_obs must exceed the number of harmonic terms by at least 2")
+    if mask_unassessed and not status:
+        raise ValueError("mask_unassessed needs the status band (status=True)")
     models = _models_by_family(model)
     sun_both_sides = _warn_sun_both_sides(models)
+    if status:
+        _warn_unassessed(sun_both_sides, mask_unassessed)
     first_model = next(iter(models.values()))
     strata = model_strata(first_model)
     edges = tuple(float(e) for e in first_model.settings["slope_classes"])
@@ -334,6 +361,34 @@ def diagnose(
         .toUint8()
         .rename("risk_class")
     )
+    properties = {
+        "tc_index": index,
+        "tc_harmonics": harmonics,
+        "tc_min_obs": min_obs,
+        "tc_sun_both_sides": sun_both_sides,
+    }
+    extra = []
+    if status:
+        status_band = _status_image(
+            models,
+            needed,
+            images,
+            strata,
+            edges,
+            dem,
+            n_obs=n_obs,
+            min_obs=min_obs,
+            sun_both_sides=sun_both_sides,
+            share=share,
+            observed=obs_t,
+            share_low=share_low,
+            share_high=share_high,
+            risk=risk,
+        )
+        if mask_unassessed:
+            risk = risk.updateMask(status_band.bitwiseAnd(_status.BLOCKING).eq(0))
+        extra = [status_band]
+        properties["tc_mask_unassessed"] = int(bool(mask_unassessed))
     return ee.Image.cat(
         [
             obs_t.rename("observed_trend"),
@@ -347,15 +402,126 @@ def diagnose(
             total_t.divide(obs_t).rename("illumination_share"),
             risk,
             n_obs.toInt16(),
+            *extra,
         ]
-    ).set(
-        {
-            "tc_index": index,
-            "tc_harmonics": harmonics,
-            "tc_min_obs": min_obs,
-            "tc_sun_both_sides": sun_both_sides,
-        }
+    ).set(properties)
+
+
+def _status_image(
+    models,
+    needed,
+    images,
+    strata,
+    edges,
+    dem,
+    *,
+    n_obs,
+    min_obs,
+    sun_both_sides,
+    share,
+    observed,
+    share_low,
+    share_high,
+    risk,
+) -> ee.Image:
+    """Return the ``status`` band (bits of :mod:`topocorr.status`), twin of ``status_code``."""
+    first = ee.Image(images.first())
+    projection = first.select(BANDS[3]).projection().atScale(TERRAIN_SCALE)
+    stratum = strata_image(strata, terrain(dem, projection).select("slope"), edges)
+    zenith_outside_share = _zenith_outside_share(models, needed, images, stratum)
+    no_curve = ee.Image.constant(0)
+    fallback = ee.Image.constant(0)
+    for m in models.values():
+        ok = [c for c in m.codes if all(m.used[b][c] is not None for b in needed)]
+        fb = [c for c in ok if any(m.used[b][c] != c for b in needed)]
+        no_curve = no_curve.max(stratum.remap(ok, [0] * len(ok), 1) if ok else 1)
+        if fb:
+            fallback = fallback.max(stratum.remap(fb, [1] * len(fb), 0))
+    first_year = ee.Date(images.aggregate_min("system:time_start")).get("year")
+    last_year = ee.Date(images.aggregate_max("system:time_start")).get("year")
+    loss_year = ee.Image(HANSEN).select("lossyear")
+    loss = (
+        loss_year.gt(0)
+        .And(loss_year.add(2000).gte(first_year))
+        .And(loss_year.add(2000).lte(last_year))
+        .unmask(0)
     )
+
+    def class_of(a):
+        return a.gte(RISK_LIMITS[0]).add(a.gt(RISK_LIMITS[1])).add(1)
+
+    lo, hi = share_low, share_high
+    amax = lo.abs().max(hi.abs())
+    amin = lo.abs().min(hi.abs()).where(lo.lte(0).And(hi.gte(0)), 0)
+    crosses = class_of(amin).neq(class_of(amax)).unmask(0).And(risk.gte(1).And(risk.lte(3)))
+    few = n_obs.unmask(0).lt(min_obs)
+    defined = share.mask().gt(0).And(observed.mask().gt(0)).unmask(0)
+    bits = [
+        (few, _status.FEW_OBS),
+        (no_curve, _status.NO_CURVE),
+        (ee.Image.constant(int(sun_both_sides)), _status.SUN_BOTH_SIDES),
+        (few.Not().And(defined.Not()), _status.NO_SHARE),
+        (fallback, _status.FALLBACK_CURVE),
+        (zenith_outside_share.gt(_status.ZENITH_OUTSIDE_LIMIT), _status.ZENITH_OUTSIDE),
+        (crosses, _status.UNSTABLE_C),
+        (loss, _status.FOREST_LOSS),
+    ]
+    code = ee.Image.constant(0)
+    for condition, bit in bits:
+        code = code.add(ee.Image(condition).multiply(bit))
+    return code.toUint8().rename("status")
+
+
+def _zenith_outside_share(models, needed, images, stratum) -> ee.Image:
+    """Return the share of the series' images outside the fitted zenith range, per stratum.
+
+    An image counts when its solar zenith lies outside the fitted range of a band's curve of the
+    pixel's stratum, in its own family's model. The zenith is a scene value (``tc_sun_zenith``),
+    so the share is a property of the stratum, computed from the images' zeniths without a
+    per-image band. It counts every image of the series, not only the pixel's usable
+    observations.
+    """
+    total = images.size()
+    shares: dict[int, ee.Number] = {}
+    for family, m in models.items():
+        members = [s for s, f in SENSOR_FAMILIES.items() if f == family] or [family]
+        in_family = images.filter(ee.Filter.inList("tc_sensor", members))
+        for code in m.codes:
+            curves = [cv for cv in (m.curve(b, code) for b in needed) if cv is not None]
+            if not curves:
+                continue
+            outside = ee.Filter.Or(
+                *[
+                    ee.Filter.Or(
+                        ee.Filter.lt("tc_sun_zenith", float(cv.zmin)),
+                        ee.Filter.gt("tc_sun_zenith", float(cv.zmax)),
+                    )
+                    for cv in curves
+                ]
+            )
+            n = ee.Number(in_family.filter(outside).size())
+            shares[code] = shares[code].add(n) if code in shares else n
+    if not shares:
+        return ee.Image.constant(0)
+    codes = sorted(shares)
+    values = ee.List([shares[c].divide(ee.Number(total).max(1)) for c in codes])
+    return stratum.remap(codes, values, 0)
+
+
+def _warn_unassessed(sun_both_sides: int, mask_unassessed: bool) -> None:
+    """Warn that classes 1-4 there are not assessable when they are kept (mask_unassessed off).
+
+    Without the sun on both sides, every pixel with a blocking status already has risk class 0
+    (not assessable), so only that case leaves classes that could be read as low risk.
+    """
+    if sun_both_sides and not mask_unassessed:
+        warnings.warn(
+            "risk_class keeps its 0.1 classes where the sun is on both sides of the tile; these "
+            "pixels are not assessable (status bit sun_both_sides), not low risk. Use "
+            "mask_unassessed=True to mask them (the default from topocorr 0.3).",
+            UserWarning,
+            stacklevel=3,
+        )
 
 
 def _warn_sun_both_sides(models: Mapping[str, StackModel]) -> int:

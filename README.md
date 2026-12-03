@@ -7,7 +7,7 @@
 
 **Is a mountain trend real, or is it the sun?** topocorr tests Landsat 5-9 time series for
 illumination artefacts on slopes and corrects them consistently through time, in Google Earth
-Engine. Sentinel-2 L2A is included but experimental until version 0.2.
+Engine. Sentinel-2 L2A is included but experimental until version 0.3.
 
 On steep terrain the reflectance of a pixel depends on how directly the sun lights it. That
 illumination changes between acquisitions with the season, with orbit drift (Landsat 5 and 7) and
@@ -113,7 +113,9 @@ Sensors: Landsat 5, 7, 8 and 9 Collection 2 Level 2 and Sentinel-2 L2A. Default 
 
 Version 0.1.0: `collection`, `masks`, `fit` (stack model), `correct` (cosine, C, SCS+C per image;
 SCS+C, C and statistical-empirical with the stack model), `diagnose` and `compare`, validated for
-Landsat 5, 7, 8 and 9. Sentinel-2 validation and break checks at sensor switches follow in 0.2.
+Landsat 5, 7, 8 and 9. Version 0.2 adds applicability status to `diagnose`, block-bootstrap
+intervals and model variants in `compare`; Sentinel-2 validation and break checks at sensor
+switches follow in 0.3.
 Documentation: https://kmkamilkhel.github.io/topocorr/
 
 ## Installation

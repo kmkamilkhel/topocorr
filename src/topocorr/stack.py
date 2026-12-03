@@ -233,12 +233,17 @@ def fit_curve(
     degree: int = 2,
     *,
     iterations: int = 50,
+    robust: bool = True,
 ) -> Curve:
     """Weighted robust polynomial fit of per-image c on solar zenith (stage 2).
 
     Weights are ``w_robust / (var_c + τ²)``. τ² (scatter between images beyond sampling noise) is
     re-estimated each iteration (Paule-Mandel, over the images kept); ``w_robust`` is Tukey's
     biweight of the standardised residuals. Iterates until the coefficients settle.
+
+    With ``robust=False`` the biweight step is left out: every image keeps ``w_robust = 1`` and
+    the weights are the inverse-variance weights ``1 / (var_c + τ²)`` alone (τ² still by
+    Paule-Mandel). This is for comparing the two fits; the default is the robust fit.
     """
     z = np.asarray(zenith, dtype="float64")
     y = np.asarray(c, dtype="float64")
@@ -251,27 +256,28 @@ def fit_curve(
     if z.size <= deg + 1:
         deg = max(0, z.size - 2)
     x = np.vander((z - CENTER) / SCALE, deg + 1, increasing=True)
-    robust = np.ones_like(y)
+    weights = np.ones_like(y)  # Tukey's biweight (all 1 without the robust step)
     tau2 = 0.0
     beta = np.zeros(deg + 1)
     for _ in range(iterations):
-        w = robust / (v + tau2 + 1e-12)
+        w = weights / (v + tau2 + 1e-12)
         xtw = x.T * w
         beta_new = np.linalg.lstsq(xtw @ x, xtw @ y, rcond=None)[0]
         r = y - x @ beta_new
-        tau2 = _between_image_variance(r, v, (robust > 0).astype(float), deg + 1)
-        u = r / np.sqrt(v + tau2 + 1e-12)
-        s = max(_mad(u, robust), 1e-6)
-        t = u / (TUKEY * s)
-        robust = np.where(np.abs(t) < 1, (1 - t * t) ** 2, 0.0)
+        tau2 = _between_image_variance(r, v, (weights > 0).astype(float), deg + 1)
+        if robust:
+            u = r / np.sqrt(v + tau2 + 1e-12)
+            s = max(_mad(u, weights), 1e-6)
+            t = u / (TUKEY * s)
+            weights = np.where(np.abs(t) < 1, (1 - t * t) ** 2, 0.0)
         if np.allclose(beta_new, beta, rtol=0, atol=1e-9):
             beta = beta_new
             break
         beta = beta_new
-    w = robust / (v + tau2 + 1e-12)
+    w = weights / (v + tau2 + 1e-12)
     xtw = x.T * w
     cov = np.linalg.pinv(xtw @ x)
-    used = robust > 0
+    used = weights > 0
     return Curve(
         coef=tuple(float(b) for b in beta),
         cov=tuple(tuple(float(e) for e in row) for row in cov),
@@ -342,8 +348,8 @@ class StackModel:
         Stage-1 sums, shape (images, strata, bands, 6) in the order of :data:`SUMS`.
     settings : dict
         How the model was fitted: ``strata``, ``cover_names``, ``slope_classes``, ``degree``,
-        ``min_pixels``, ``min_images``, ``samples_per_stratum``, ``steep``, ``dem``, ``seed``,
-        ``sensor_family``.
+        ``robust`` (absent in models from 0.1, which are robust), ``min_pixels``, ``min_images``,
+        ``samples_per_stratum``, ``steep``, ``dem``, ``seed``, ``sensor_family``.
     curves : dict
         ``curves[band][code]`` = :class:`Curve`; own strata and pooled land covers (code
         ``10 cover``).
@@ -389,6 +395,7 @@ class StackModel:
         min_pixels = int(self.settings["min_pixels"])
         min_images = int(self.settings["min_images"])
         degree = int(self.settings["degree"])
+        robust = bool(self.settings.get("robust", True))  # models from 0.1 have no key: robust
         covers = sorted({split_code(c)[0] for c in self.codes})
         self.curves, self.used = {}, {}
         for b, band in enumerate(self.bands):
@@ -400,7 +407,7 @@ class StackModel:
                 ok = usable_images(fit, min_pixels)
                 if ok.sum() < min_images:
                     return None
-                return fit_curve(zenith[ok], fit["c"][ok], fit["var_c"][ok], degree)
+                return fit_curve(zenith[ok], fit["c"][ok], fit["var_c"][ok], degree, robust=robust)
 
             for k, code in enumerate(self.codes):
                 curve = attempt(self.sums[:, k, b, :])

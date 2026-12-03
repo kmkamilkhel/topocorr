@@ -57,6 +57,45 @@ def test_curve_recovers_a_known_c_with_noise_and_outliers():
     assert np.all(curve.se(grid) > 0) and curve.se(45.0) < 0.01
 
 
+def test_curve_without_the_robust_step():
+    """robust=False keeps every image: same curve without outliers, pulled by one outlier."""
+    rng = np.random.default_rng(7)
+    z = rng.uniform(20, 65, 80)
+    var = np.full(z.size, 1e-4)
+    c = _true_c(z) + rng.normal(0, 0.01, z.size)
+    grid = np.linspace(22, 63, 20)
+    robust, plain = fit_curve(z, c, var), fit_curve(z, c, var, robust=False)
+    assert plain.n_outliers == 0
+    assert np.abs(plain(grid) - robust(grid)).max() < 0.005
+    c[np.argmin(np.abs(z - 45))] += 3.0  # one gross outlier near the centre
+    robust, plain = fit_curve(z, c, var), fit_curve(z, c, var, robust=False)
+    assert robust.n_outliers >= 1 and plain.n_outliers == 0
+    assert abs(robust(45.0) - _true_c(45.0)) < 0.01
+    assert abs(plain(45.0) - _true_c(45.0)) > 0.02
+
+
+def test_model_robust_setting_is_used_and_defaults_to_robust():
+    model, _ = _simulated_model(np.random.default_rng(6))
+    assert "robust" not in model.settings  # as in models saved by 0.1
+    plain = StackModel.build(
+        model.bands, model.codes, model.images, model.sums, {**model.settings, "robust": False}
+    )
+    explicit = StackModel.build(
+        model.bands, model.codes, model.images, model.sums, {**model.settings, "robust": True}
+    )
+    assert explicit.curves == model.curves
+    assert plain.curves != model.curves
+    assert all(cv.n_outliers == 0 for band in plain.curves.values() for cv in band.values())
+    assert plain.used == model.used
+
+
+def test_fit_cache_key_ignores_stage_2_options():
+    from topocorr.model import _settings_key
+
+    base = {"degree": 2, "seed": 0, "cover_names": {"1": "a"}}
+    assert _settings_key(base) == _settings_key({**base, "robust": False, "cover_names": {}})
+
+
 def test_curve_degree_follows_the_zenith_range_and_holds_at_the_edges():
     z = np.array([40.0, 42.0, 45.0, 47.0, 50.0])
     curve = fit_curve(z, _true_c(z), np.full(z.size, 1e-4))
@@ -232,6 +271,19 @@ def test_diagnose_warns_and_records_when_the_sun_is_on_both_sides():
         im["azimuth"] = 60.0
     with pytest.warns(UserWarning, match="tc_sun_both_sides = 1"):
         assert _warn_sun_both_sides({"TM/ETM+": model, "OLI": other}) == 1
+
+
+def test_diagnose_warns_that_kept_classes_are_not_assessable():
+    import warnings
+
+    from topocorr.artefact import _warn_unassessed
+
+    with pytest.warns(UserWarning, match="not low risk"):
+        _warn_unassessed(1, mask_unassessed=False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        _warn_unassessed(1, mask_unassessed=True)
+        _warn_unassessed(0, mask_unassessed=False)
 
 
 def test_share_bracket_includes_the_between_sample_spread():

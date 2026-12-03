@@ -6,10 +6,31 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `diagnose`: band `status`, the reasons why the test is unsupported at a pixel (module
+  `topocorr.status`): four blocking reasons (too few observations, no usable curve, sun on both
+  sides of the tile, no defined share), whose pixels are not assessable and not low risk, and four
+  cautions (land-cover fallback curve, observations outside the curve's zenith range, a share
+  bracket that spans more than one risk class, recorded forest loss). The other bands are
+  unchanged.
+- `diagnose(status=...)`: True by default; with False, `diagnose` leaves out the `status` band and
+  returns exactly the 0.1 output (same bands, values and properties), which saves its computation.
+  The zenith-outside caution is computed per stratum from the images' zeniths, as the share of the
+  series' images outside the curve's fitted range.
+- `diagnose(mask_unassessed=...)`: masks `risk_class` where a blocking reason applies. False by
+  default in 0.2, so `risk_class` is as in 0.1; **the default becomes True in 0.3**. With False and
+  the sun on both sides of the tile, `diagnose` warns that the classes kept there are not low
+  risk.
+- `fit(robust=...)` and `stack.fit_curve(robust=...)`: the c(θz) curve without Tukey's biweight
+  step, for comparison; the default stays robust, and models saved by 0.1 load as robust (#22).
+- `_reference.diagnose_pixel`: `share_low`, `share_high`, `n_obs` and `status`, the NumPy twin of
+  the new outputs.
+
 ### Changed
 
 - README and package description: Landsat 5-9 validated; Sentinel-2 L2A included but experimental
-  until 0.2.
+  until 0.3 (Sentinel-2 validation and break checks moved from 0.2 to 0.3).
 
 - Citation: Zenodo DOIs (all versions 10.5281/zenodo.24195254; version 0.1.0
   10.5281/zenodo.24195255) in CITATION.cff, README and the documentation; title as on Zenodo.

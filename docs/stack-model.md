@@ -12,7 +12,8 @@ zenith:
 2. **Stage 2, across the stack** (NumPy): c_t = n_t / m_t as a polynomial in solar zenith (degree 2),
    fitted by weighted robust regression. Weights combine each image's sampling variance (delta
    method) with the scatter between images (Paule-Mandel), and Tukey's biweight down-weights
-   outlying images.
+   outlying images. `fit(robust=False)` leaves the biweight step out (inverse-variance weights
+   only), to compare the two fits.
 
 **Strata.** Land cover (ESA WorldCover) x slope class (5-25, 25-40, 40-60°). With
 `strata="worldcover-density"`, tree cover is split by Hansen tree cover in 2000 (below 30, 30-50,
