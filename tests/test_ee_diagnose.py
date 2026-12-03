@@ -190,6 +190,23 @@ def test_status_and_mask_unassessed_leave_the_0_1_bands_unchanged(setup):
     assert np.all(risk0[blocking] == 0)  # without sun on both sides, 0.1 already gave class 0
 
 
+def test_status_false_is_the_0_1_output(setup):
+    """status=False: the 0.1 bands and properties, with the values of the status=True output."""
+    import topocorr
+
+    elev, images, model = setup
+    with_status = topocorr.diagnose(images, model, dem=elev, min_obs=30)
+    without = topocorr.diagnose(images, model, dem=elev, min_obs=30, status=False)
+    bands_0_1 = [b for b in OUTPUT_BANDS if b != "status"]
+    assert without.bandNames().getInfo() == bands_0_1
+    props = without.propertyNames().getInfo()
+    assert "tc_mask_unassessed" not in props
+    assert {"tc_index", "tc_harmonics", "tc_min_obs", "tc_sun_both_sides"} <= set(props)
+    d0, d1 = syn.fetch(with_status, N, margin=1), syn.fetch(without, N, margin=1)
+    for band in bands_0_1:
+        np.testing.assert_array_equal(d1[band][IN], d0[band][IN])
+
+
 def test_diagnose_checks_its_arguments(setup):
     import topocorr
 
@@ -198,6 +215,7 @@ def test_diagnose_checks_its_arguments(setup):
         ({"index": "savi"}, ValueError, "unknown index"),
         ({"harmonics": 4}, ValueError, "harmonics"),
         ({"min_obs": 5}, ValueError, "min_obs"),
+        ({"status": False, "mask_unassessed": True}, ValueError, "status band"),
     ]:
         with pytest.raises(error, match=match):
             topocorr.diagnose(images, model, **kwargs)

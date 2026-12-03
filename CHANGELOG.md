@@ -14,6 +14,10 @@ uses [Semantic Versioning](https://semver.org/).
   cautions (land-cover fallback curve, observations outside the curve's zenith range, a share
   bracket that spans more than one risk class, recorded forest loss). The other bands are
   unchanged.
+- `diagnose(status=...)`: True by default; with False, `diagnose` leaves out the `status` band and
+  returns exactly the 0.1 output (same bands, values and properties), which saves its computation.
+  The zenith-outside caution is computed per stratum from the images' zeniths, as the share of the
+  series' images outside the curve's fitted range.
 - `diagnose(mask_unassessed=...)`: masks `risk_class` where a blocking reason applies. False by
   default in 0.2, so `risk_class` is as in 0.1; **the default becomes True in 0.3**. With False and
   the sun on both sides of the tile, `diagnose` warns that the classes kept there are not low

@@ -19,8 +19,10 @@ Cautions:
 
 * ``fallback_curve``: a band of the index uses the curve of the stratum's land cover over all
   slope classes, because the stratum had too few usable images;
-* ``zenith_outside``: more than :data:`ZENITH_OUTSIDE_LIMIT` of the pixel's observations have a
-  solar zenith outside the range the curve was fitted on (c is held at the edge value there);
+* ``zenith_outside``: more than :data:`ZENITH_OUTSIDE_LIMIT` of the series' images have a solar
+  zenith outside the range the curve of the pixel's stratum was fitted on (c is held at the edge
+  value there); the share counts every image, usable at the pixel or not, so it is the same for
+  all pixels of a stratum;
 * ``unstable_c``: the share bracket (``share_low`` to ``share_high``) spans more than one risk
   class, so the class depends on the uncertainty of c (this also catches a share made unstable by
   an observed trend near zero);

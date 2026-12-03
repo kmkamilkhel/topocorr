@@ -155,6 +155,7 @@ def diagnose(
     min_obs: int = 20,
     trend_threshold: float = 0.001,
     shadow_search: int | None = None,
+    status: bool = True,
     mask_unassessed: bool = False,
 ) -> ee.Image:
     """Map how much of each pixel's index trend comes from illumination (drift and total).
@@ -178,6 +179,10 @@ def diagnose(
         |observed trend| (index units per year) below which the risk class is 4, "no trend".
     shadow_search : int, optional
         Hill-shadow search distance in pixels; by default the model's value.
+    status : bool
+        Add the ``status`` band (default). With False the image is the 0.1 output: the bands of
+        :data:`OUTPUT_BANDS` without ``status`` and no ``tc_mask_unassessed`` property, which saves
+        the band's computation.
     mask_unassessed : bool
         Mask ``risk_class`` where ``status`` has a blocking bit (:data:`topocorr.status.BLOCKING`).
         False by default in 0.2, which keeps ``risk_class`` as in 0.1; the default becomes True
@@ -188,7 +193,8 @@ def diagnose(
     Returns
     -------
     ee.Image
-        Bands :data:`OUTPUT_BANDS` on the 30 m grid of the first image; properties
+        Bands :data:`OUTPUT_BANDS` (without ``status`` when ``status=False``) on the 30 m grid
+        of the first image; properties
         ``tc_index``, ``tc_harmonics``, ``tc_min_obs``, ``tc_mask_unassessed`` and
         ``tc_sun_both_sides`` (1 when a
         model's images have the sun north of the tile in some images and south of it in others,
@@ -201,9 +207,12 @@ def diagnose(
         raise ValueError("harmonics must be 1, 2 or 3")
     if int(min_obs) < 2 * int(harmonics) + 3:
         raise ValueError("min_obs must exceed the number of harmonic terms by at least 2")
+    if mask_unassessed and not status:
+        raise ValueError("mask_unassessed needs the status band (status=True)")
     models = _models_by_family(model)
     sun_both_sides = _warn_sun_both_sides(models)
-    _warn_unassessed(sun_both_sides, mask_unassessed)
+    if status:
+        _warn_unassessed(sun_both_sides, mask_unassessed)
     first_model = next(iter(models.values()))
     strata = model_strata(first_model)
     edges = tuple(float(e) for e in first_model.settings["slope_classes"])
@@ -245,27 +254,6 @@ def diagnose(
             out[b] = ci.add(c).divide(c.add(cos_z))
         return out
 
-    def zenith_outside(image: ee.Image, zenith, stratum) -> ee.Image:
-        """1 where the zenith lies outside the fitted range of a band's curve of the stratum."""
-        sensor = ee.String(image.get("tc_sensor"))
-        result = ee.Image.constant(0)
-        for family, m in reversed(list(models.items())):
-            members = [s for s, f in SENSOR_FAMILIES.items() if f == family] or [family]
-            codes, flags = [], []
-            for code in m.codes:
-                curves = [m.curve(b, code) for b in needed]
-                curves = [cv for cv in curves if cv is not None]
-                if not curves:
-                    continue
-                out = ee.Number(0)
-                for cv in curves:
-                    out = out.Or(zenith.lt(cv.zmin)).Or(zenith.gt(cv.zmax))
-                codes.append(code)
-                flags.append(out)
-            img = stratum.remap([*codes, -1], [*flags, 0], 0) if codes else ee.Image.constant(0)
-            result = ee.Image(ee.Algorithms.If(ee.List(members).contains(sensor), img, result))
-        return result
-
     def per_image(image: ee.Image) -> ee.Image:
         image = ee.Image(image)
         zenith, ci, usable, stratum = geometry_of(image)
@@ -296,7 +284,6 @@ def diagnose(
                 *[f[b].rename(f"f_{b}") for b in needed],
                 *[f_lo[b].rename(f"flo_{b}") for b in needed],
                 *[f_hi[b].rename(f"fhi_{b}") for b in needed],
-                zenith_outside(image, zenith, stratum).rename("zout"),
             ]
         ).toFloat()
         valid = usable.And(stack.select("obs").mask()).And(stack.select("corr").mask())
@@ -350,9 +337,7 @@ def diagnose(
         )
     )
     trend = paired.reduce(reducer).select([f"trend_{n}" for n in series])
-    # zout has the mask of obs, so its count is the number of usable observations: one pass.
-    zout = full.select("zout").reduce(ee.Reducer.mean().combine(ee.Reducer.count(), None, True))
-    n_obs = zout.select("zout_count").rename("n_obs")
+    n_obs = full.select("obs").count().rename("n_obs")
 
     obs_t = trend.select("trend_obs")
     drift_t = trend.select("trend_pred")
@@ -376,25 +361,34 @@ def diagnose(
         .toUint8()
         .rename("risk_class")
     )
-    status = _status_image(
-        models,
-        needed,
-        images,
-        strata,
-        edges,
-        dem,
-        n_obs=n_obs,
-        min_obs=min_obs,
-        sun_both_sides=sun_both_sides,
-        share=share,
-        observed=obs_t,
-        zenith_outside_share=zout.select("zout_mean"),
-        share_low=share_low,
-        share_high=share_high,
-        risk=risk,
-    )
-    if mask_unassessed:
-        risk = risk.updateMask(status.bitwiseAnd(_status.BLOCKING).eq(0))
+    properties = {
+        "tc_index": index,
+        "tc_harmonics": harmonics,
+        "tc_min_obs": min_obs,
+        "tc_sun_both_sides": sun_both_sides,
+    }
+    extra = []
+    if status:
+        status_band = _status_image(
+            models,
+            needed,
+            images,
+            strata,
+            edges,
+            dem,
+            n_obs=n_obs,
+            min_obs=min_obs,
+            sun_both_sides=sun_both_sides,
+            share=share,
+            observed=obs_t,
+            share_low=share_low,
+            share_high=share_high,
+            risk=risk,
+        )
+        if mask_unassessed:
+            risk = risk.updateMask(status_band.bitwiseAnd(_status.BLOCKING).eq(0))
+        extra = [status_band]
+        properties["tc_mask_unassessed"] = int(bool(mask_unassessed))
     return ee.Image.cat(
         [
             obs_t.rename("observed_trend"),
@@ -408,17 +402,9 @@ def diagnose(
             total_t.divide(obs_t).rename("illumination_share"),
             risk,
             n_obs.toInt16(),
-            status,
+            *extra,
         ]
-    ).set(
-        {
-            "tc_index": index,
-            "tc_harmonics": harmonics,
-            "tc_min_obs": min_obs,
-            "tc_mask_unassessed": int(bool(mask_unassessed)),
-            "tc_sun_both_sides": sun_both_sides,
-        }
-    )
+    ).set(properties)
 
 
 def _status_image(
@@ -434,7 +420,6 @@ def _status_image(
     sun_both_sides,
     share,
     observed,
-    zenith_outside_share,
     share_low,
     share_high,
     risk,
@@ -443,6 +428,7 @@ def _status_image(
     first = ee.Image(images.first())
     projection = first.select(BANDS[3]).projection().atScale(TERRAIN_SCALE)
     stratum = strata_image(strata, terrain(dem, projection).select("slope"), edges)
+    zenith_outside_share = _zenith_outside_share(models, needed, images, stratum)
     no_curve = ee.Image.constant(0)
     fallback = ee.Image.constant(0)
     for m in models.values():
@@ -476,7 +462,7 @@ def _status_image(
         (ee.Image.constant(int(sun_both_sides)), _status.SUN_BOTH_SIDES),
         (few.Not().And(defined.Not()), _status.NO_SHARE),
         (fallback, _status.FALLBACK_CURVE),
-        (zenith_outside_share.unmask(0).gt(_status.ZENITH_OUTSIDE_LIMIT), _status.ZENITH_OUTSIDE),
+        (zenith_outside_share.gt(_status.ZENITH_OUTSIDE_LIMIT), _status.ZENITH_OUTSIDE),
         (crosses, _status.UNSTABLE_C),
         (loss, _status.FOREST_LOSS),
     ]
@@ -484,6 +470,42 @@ def _status_image(
     for condition, bit in bits:
         code = code.add(ee.Image(condition).multiply(bit))
     return code.toUint8().rename("status")
+
+
+def _zenith_outside_share(models, needed, images, stratum) -> ee.Image:
+    """Return the share of the series' images outside the fitted zenith range, per stratum.
+
+    An image counts when its solar zenith lies outside the fitted range of a band's curve of the
+    pixel's stratum, in its own family's model. The zenith is a scene value (``tc_sun_zenith``),
+    so the share is a property of the stratum, computed from the images' zeniths without a
+    per-image band. It counts every image of the series, not only the pixel's usable
+    observations.
+    """
+    total = images.size()
+    shares: dict[int, ee.Number] = {}
+    for family, m in models.items():
+        members = [s for s, f in SENSOR_FAMILIES.items() if f == family] or [family]
+        in_family = images.filter(ee.Filter.inList("tc_sensor", members))
+        for code in m.codes:
+            curves = [cv for cv in (m.curve(b, code) for b in needed) if cv is not None]
+            if not curves:
+                continue
+            outside = ee.Filter.Or(
+                *[
+                    ee.Filter.Or(
+                        ee.Filter.lt("tc_sun_zenith", float(cv.zmin)),
+                        ee.Filter.gt("tc_sun_zenith", float(cv.zmax)),
+                    )
+                    for cv in curves
+                ]
+            )
+            n = ee.Number(in_family.filter(outside).size())
+            shares[code] = shares[code].add(n) if code in shares else n
+    if not shares:
+        return ee.Image.constant(0)
+    codes = sorted(shares)
+    values = ee.List([shares[c].divide(ee.Number(total).max(1)) for c in codes])
+    return stratum.remap(codes, values, 0)
 
 
 def _warn_unassessed(sun_both_sides: int, mask_unassessed: bool) -> None:

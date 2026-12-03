@@ -42,7 +42,7 @@ rests on a weaker basis.
 | 4 | `sun_both_sides` | blocking | the sun is north of the tile in some images and south in others (near the equator) |
 | 8 | `no_share` | blocking | enough observations, but no defined drift share |
 | 16 | `fallback_curve` | caution | a band uses its land cover's curve over all slope classes |
-| 32 | `zenith_outside` | caution | over 10 % of the observations lie outside the curve's fitted zenith range |
+| 32 | `zenith_outside` | caution | over 10 % of the series' images lie outside the fitted zenith range of the stratum's curve |
 | 64 | `unstable_c` | caution | the share bracket spans more than one risk class (also when the observed trend is near zero) |
 | 128 | `forest_loss` | caution | Hansen forest loss recorded in a year of the series (from 2001) |
 
@@ -51,6 +51,13 @@ blocking bit is set. In 0.2, `risk_class` is computed as in 0.1; `diagnose(...,
 mask_unassessed=True)` masks it where a blocking bit is set, and this becomes the default in 0.3.
 Without the sun on both sides, pixels with a blocking bit already have risk class 0 (not
 assessable); with it, `diagnose` warns that the classes it keeps there are not low risk.
+`diagnose(..., status=False)` leaves the `status` band out and returns the 0.1 output, which saves
+its computation on large maps.
+
+The bracket `share_low` to `share_high` repeats the drift artefact with c moved by 3.6 standard
+errors of the stage-2 curve. At low solar zenith in dense forest strata, curves fitted to different
+samples of the same tile can differ by more than that, so the bracket may understate the uncertainty
+of c there; `unstable_c` is a caution, not a complete test.
 
 The drift artefact can create or flip a trend with no vegetation change; the risk class is based on
 it. The total illumination effect also contains the scaling of a real trend: on a steep shaded slope

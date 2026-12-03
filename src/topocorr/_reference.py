@@ -359,13 +359,14 @@ def diagnose_pixel(
     topocorr.diagnose); ``c_low`` and ``c_high``, c per band and acquisition at the two ends of
     the bracket (``share_low`` and ``share_high`` as topocorr.diagnose computes them; without
     them both are NaN); ``zenith_range``, the fitted zenith range of each band's curve (for
-    ``zenith_outside``); and the pixel's ``has_curve``, ``fallback``, ``sun_both_sides`` and
-    ``forest_loss`` conditions.
+    ``zenith_outside``, the share of all acquisitions, usable or not, outside it); and the
+    pixel's ``has_curve``, ``fallback``, ``sun_both_sides`` and ``forest_loss`` conditions.
     """
     from .status import status_code
 
     names = INDICES[index_name]
     keep = np.asarray(cos_incidence) > 0 if usable is None else np.asarray(usable, dtype=bool)
+    zenith_all = np.broadcast_to(np.asarray(zenith, dtype="float64"), keep.shape)
     years = np.asarray(years, dtype="float64")[keep]
     cos_incidence = np.asarray(cos_incidence, dtype="float64")[keep]
     zenith = np.broadcast_to(np.asarray(zenith, dtype="float64"), keep.shape)[keep]
@@ -402,12 +403,12 @@ def diagnose_pixel(
         central = share(drift)
         share_low = float(np.nanmin([*ends, central]))
         share_high = float(np.nanmax([*ends, central]))
-    outside = 0.0
-    if zenith_range is not None and years.size:
-        out = np.zeros(years.size, dtype=bool)
+    outside = 0.0  # share of all acquisitions of the series, usable or not (a stratum property)
+    if zenith_range is not None and zenith_all.size:
+        out = np.zeros(zenith_all.size, dtype=bool)
         for b in names:
             zmin, zmax = zenith_range[b]
-            out |= (zenith < zmin) | (zenith > zmax)
+            out |= (zenith_all < zmin) | (zenith_all > zmax)
         outside = float(out.mean())
     n_obs = int(years.size)
     risk = risk_class(share(drift), obs_trend, trend_threshold) if n_obs >= min_obs else 0
