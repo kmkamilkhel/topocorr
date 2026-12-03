@@ -32,6 +32,8 @@
 
 ::: topocorr.load_tables
 
+::: topocorr.block_interval
+
 ## Flags
 
 ::: topocorr.flags

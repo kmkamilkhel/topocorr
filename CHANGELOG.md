@@ -24,6 +24,12 @@ uses [Semantic Versioning](https://semver.org/).
   risk.
 - `fit(robust=...)` and `stack.fit_curve(robust=...)`: the c(θz) curve without Tukey's biweight
   step, for comparison; the default stays robust, and models saved by 0.1 load as robust (#22).
+- `block_interval`: spatial block-bootstrap interval of the west-minus-east contrast of the observed
+  trend, the drift artefact and the drift share over a tile's tree points, from the tables of
+  `compare_export`. Each resample refits the c(zenith) curves from the resampled blocks (stage-1
+  sums per block computed once, stage 2 refitted, `min_pixels` 50) and recomputes the drift artefact;
+  the same contrasts with the saved model are reported beside the interval. It warns below 6 blocks
+  per aspect group (provisional until the coverage run).
 - `_reference.diagnose_pixel`: `share_low`, `share_high`, `n_obs` and `status`, the NumPy twin of
   the new outputs.
 

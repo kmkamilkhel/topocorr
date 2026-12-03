@@ -62,3 +62,24 @@ Landsat 5 (1990-2011; 172 images, 5,841 forest points). On Landsat 8-9 there is 
 remove: the drift trend is 7 x 10⁻⁶ per year, `scsc-stack` and `c-stack` leave about 1.5 x 10⁻⁵
 (bands with c < 0 stay uncorrected), `se-stack` 7.9 x 10⁻⁵, while per-image C and SCS+C leave 1.3-1.7 x 10⁻⁴ with 0.7-2.3 % of points
 at 0.001 or more, and cosine 6.7 % of points.
+
+## An interval for the west-east drift contrast
+
+`block_interval(tables, index="nirv")` measures, over the tile's tree points, the median trend of
+west-facing minus east-facing slopes for the observed index, the drift artefact and their ratio,
+and gives a percentile interval from a spatial block bootstrap. Each resample draws blocks of points
+with replacement (5 km squares by default), refits the c(θz) curves from those points and recomputes
+the drift artefact, so the interval carries the uncertainty of c together with the spatial sampling.
+The interval belongs to a model fitted from the compare points; the result also gives the same
+contrasts with the saved model (`saved_model`), which was fitted on a different sample and can
+differ, mostly at low solar zenith in dense forest.
+
+```python
+tables = topocorr.load_tables("kalam_compare_l5.json")
+ci = topocorr.block_interval(tables, index="nirv", block_km=5, n_boot=999)
+ci["estimate"]["drift"], ci["low"]["drift"], ci["high"]["drift"], ci["blocks"]
+```
+
+Block bootstraps with few blocks give intervals that are too narrow; the function warns below six
+blocks per aspect group. The coverage of these intervals on synthetic tiles with a known value is
+being measured for 0.2 and will be reported here.
