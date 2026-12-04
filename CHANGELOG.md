@@ -32,6 +32,17 @@ uses [Semantic Versioning](https://semver.org/).
   when the saved model gives no drift value). It warns below 6 blocks per aspect group. On a
   synthetic tile (100 samples per block count) the 95 % drift interval covered the known value in
   89 % of samples at 4 blocks, 93 % at 6 and 95-96 % at 9 to 20; the docs recommend 9 or more.
+- `compare`: three ablation variants of `scsc-stack`, rebuilt from the stage-1 sums stored in the
+  model (no Earth Engine): `scsc-stack-constant` (constant c per stratum), `scsc-stack-non-robust`
+  (curve without the biweight step; inverse-variance weights kept) and `scsc-stack-land-cover`
+  (tree-cover density classes merged within each slope class; `worldcover-density` models only).
+  Not in the default methods.
+- `compare(common_mask=True)`: every method measured on the observations all requested methods
+  corrected; adds the column `observations`.
+- `compare(cv_folds=..., block_km=..., blocks=..., seed=...)`: block cross-validation; each point
+  is corrected by fits on the other folds' points (stack methods refitted from their stage-1 sums,
+  per-image methods fitted on them, 50 points per fit); adds `cv_folds` and `cv_uncorrected`.
+  Without the new options and names, `compare` returns exactly the output it returned before.
 - `_reference.diagnose_pixel`: `share_low`, `share_high`, `n_obs` and `status`, the NumPy twin of
   the new outputs.
 

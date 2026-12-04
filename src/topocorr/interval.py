@@ -66,6 +66,15 @@ def _block_ids(static: Mapping, block_km: float) -> np.ndarray:
     return ix * (iy.max() + 1) + iy
 
 
+def _table_images(tables: Mapping) -> list[dict]:
+    """Return the compare tables' images in the form of :attr:`StackModel.images`."""
+    return [
+        {"id": str(im.get("id", im["img"])), "time": im["time"], "zenith": float(im["zenith"]),
+         "azimuth": float(im["azimuth"]), "sensor": im.get("sensor", "")}
+        for im in tables["images"]
+    ]  # fmt: skip
+
+
 def _block_sums(a, fit, block, codes, bands) -> np.ndarray:
     """Stage-1 sums per block: (blocks, images, strata, bands, 6)."""
     point_codes = a["static"]["stratum"].astype(int)
@@ -246,11 +255,7 @@ def block_interval(
     sums_blocks = _block_sums(a, fit, block, tree_codes, names)
     settings = {**model.settings, "min_pixels": int(min_pixels)}
 
-    images = [  # the compare tables' images: the stage-1 sums are on these
-        {"id": str(im.get("id", im["img"])), "time": im["time"], "zenith": float(im["zenith"]),
-         "azimuth": float(im["azimuth"]), "sensor": im.get("sensor", "")}
-        for im in tables["images"]
-    ]  # fmt: skip
+    images = _table_images(tables)  # the compare tables' images: the stage-1 sums are on these
 
     def refit(counts: np.ndarray) -> StackModel:
         sums = np.tensordot(counts, sums_blocks, axes=(0, 0))
