@@ -70,7 +70,8 @@ def call(
             with urllib.request.urlopen(request, timeout=600) as response:
                 text = response.read()
         except urllib.error.HTTPError as err:
-            message = err.read().decode()[:2000]
+            with err:  # close the error body, or Python warns about an unclosed file
+                message = err.read().decode()[:2000]
             if err.code >= 500 and attempt < tries - 1:
                 wait = backoff * 2**attempt
                 note = f"retry {attempt + 1} of {tries - 1} in {wait:g} s"
