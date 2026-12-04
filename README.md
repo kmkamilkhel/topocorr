@@ -141,8 +141,8 @@ topocorr needs a Google Earth Engine account and a Cloud project registered for 
 ## Citation
 
 Mehmood, K. (2026). topocorr: terrain illumination correction and illumination-artefact tests for
-Landsat time series in Google Earth Engine (v0.1.0). Zenodo.
-https://doi.org/10.5281/zenodo.24195255
+Landsat time series in Google Earth Engine (v0.2.0). Zenodo.
+https://doi.org/10.5281/zenodo.24816064
 
 Please cite the version you used; https://doi.org/10.5281/zenodo.24195254 refers to all versions
 and resolves to the latest. GitHub's "Cite this repository" button reads `CITATION.cff`.

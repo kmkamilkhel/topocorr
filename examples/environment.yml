@@ -17,5 +17,5 @@ dependencies:
   - ipykernel
   - pip
   - pip:
-      - eofigs==0.2.0
-      - topocorr==0.1.0
+      - eofigs==0.2.1
+      - topocorr==0.2.0
