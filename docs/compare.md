@@ -45,6 +45,24 @@ page. A data-based drift sensitivity was tried and dropped: on Landsat
 8-9 the sun angle barely changes between years at the same date, so the remaining sun-angle
 variation is within the season, where phenology also varies and dominates.
 
+**Bands left uncorrected where c is negative.** The stack methods (`scsc-stack`, `c-stack` and the
+variants below) correct a band only where its fitted c is 0 or more: with c < 0 the factor
+(cos z + c) / (cos i + c) diverges on dimly lit slopes. Elsewhere the band keeps its input value,
+in `compare` as in [`correct`](illumination.md), whose `tc_flag` then sets `no_fit` and whose
+`tc_corrected` leaves that band's bit unset. Per-image C and SCS+C follow the same rule image by
+image. Negative c is common in the red band over forest: on the Kalam Landsat 8-9 compare tables
+the red curve gave c < 0 for about 40 % of the usable forest observations (NIR about 10 %).
+
+This matters for every index that uses red (NDVI, NIRv, EVI). Where NIR was corrected and red was
+not, the index mixes a corrected and an uncorrected band; it keeps part of the illumination effect
+and is not comparable with its neighbours or through time. In the output of `correct`, compute such
+indices with `normalized_difference`, which flags these pixels (`<name>_mixed`), or mask them with
+`tc_corrected` (both bands' bits set). In `compare`, these observations enter each method's
+metrics with their mixed values, so methods that leave more of them uncorrected can look closer to
+the uncorrected data; `common_mask=True` measures every method on the observations all of them
+corrected. `diagnose` leaves such observations out of both its series (observed index and drift)
+when the index needs the band, so they do not enter its trends.
+
 ## An example: Kalam
 
 | method | illum. r | sunlit-shaded gap | temporal SD NIRv | predicted drift left, Landsat 5 (NIRv per year) |
