@@ -96,6 +96,8 @@ blocks per aspect group.
 
 The drift interval falls short of 95 % at 4 blocks and is close to nominal from 9; the intervals of
 the observed trend and the share are slightly conservative (0.96-0.99). Use 9 or more blocks per
-aspect group where the tile allows it (smaller `block_km`, or a larger tile). With 100 samples a
-coverage is known to about 5 percentage points, and the result comes from one synthetic tile; real
-tiles with stronger spatial clustering of c, or fewer points per stratum, may need more blocks.
+aspect group where the tile allows it. In this run more blocks meant smaller blocks on the same
+24 km tile (12 km squares at 4 blocks, about 5-6 km at 20); smaller blocks were not tested. With 100
+samples a coverage is known to about 5 percentage points, and the result comes from one synthetic
+tile; real tiles with stronger spatial clustering of c, or fewer points per stratum, may need more
+blocks.
