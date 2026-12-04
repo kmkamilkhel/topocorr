@@ -28,8 +28,10 @@ uses [Semantic Versioning](https://semver.org/).
   trend, the drift artefact and the drift share over a tile's tree points, from the tables of
   `compare_export`. Each resample refits the c(zenith) curves from the resampled blocks (stage-1
   sums per block computed once, stage 2 refitted, `min_pixels` 50) and recomputes the drift artefact;
-  the same contrasts with the saved model are reported beside the interval. It warns below 6 blocks
-  per aspect group (provisional until the coverage run).
+  the same contrasts with the saved model are reported beside the interval (`drift_inside` is None
+  when the saved model gives no drift value). It warns below 6 blocks per aspect group. On a
+  synthetic tile (100 samples per block count) the 95 % drift interval covered the known value in
+  89 % of samples at 4 blocks, 93 % at 6 and 95-96 % at 9 to 20; the docs recommend 9 or more.
 - `_reference.diagnose_pixel`: `share_low`, `share_high`, `n_obs` and `status`, the NumPy twin of
   the new outputs.
 

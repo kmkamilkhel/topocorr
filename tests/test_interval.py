@@ -8,6 +8,7 @@ import topocorr
 from topocorr import _reference as ref
 from topocorr import interval as iv
 from topocorr.comparison import _arrays
+from topocorr.stack import StackModel
 
 BLOCKS = 12
 
@@ -58,12 +59,26 @@ def test_interval_holds_the_estimate_and_the_true_curve_value(tables):
     for k in ("observed", "drift"):
         assert lo[k] <= est[k] <= hi[k], k
     # the tables were made with the saved model's curves, so its contrast is the truth here
-    assert out["saved_model"]["drift_inside"]
+    assert out["saved_model"]["drift_inside"] is True
     assert abs(out["saved_model"]["drift_minus_estimate"]) < (hi["drift"] - lo["drift"])
     assert out["blocks"] == {"west": BLOCKS, "east": BLOCKS}
     assert out["failed_resamples"] == 0 and out["n_boot"] == 49 and out["min_pixels"] == 50
     # the drift moves west- and east-facing slopes apart: a clear contrast
     assert lo["drift"] > 0 or hi["drift"] < 0
+
+
+def test_saved_model_without_curves_leaves_drift_inside_undefined(tables):
+    m = tables["model"]
+    empty = StackModel.build(m.bands, m.codes, m.images, np.zeros_like(m.sums), m.settings)
+    assert all(m2 is None for b in empty.used.values() for m2 in b.values())
+    out = topocorr.block_interval(
+        {**tables, "model": empty}, blocks=_blocks(tables), n_boot=20, max_points=150
+    )
+    saved = out["saved_model"]
+    assert saved["drift_inside"] is None
+    assert np.isnan(saved["drift"]) and np.isnan(saved["drift_minus_estimate"])
+    # the interval itself comes from the refits on the points, not from the saved model
+    assert np.isfinite([out["low"]["drift"], out["high"]["drift"]]).all()
 
 
 def test_same_seed_same_interval(tables):

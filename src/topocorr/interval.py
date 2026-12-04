@@ -33,8 +33,9 @@ WEST: tuple[float, float] = (225.0, 315.0)
 EAST: tuple[float, float] = (45.0, 135.0)
 """Aspect range (degrees) of east-facing slopes."""
 MIN_BLOCKS = 6
-"""Fewest blocks per aspect group before :func:`block_interval` warns. Provisional: the coverage
-experiment of 0.2 sets the count at which intervals reach their nominal coverage."""
+"""Fewest blocks per aspect group before :func:`block_interval` warns. On a synthetic tile the 95 %
+drift interval covered the known value in 89 % of 100 samples with 4 blocks, 93 % with 6 and
+95-96 % with 9 to 20 (see the compare docs); 9 or more blocks are better where the tile allows."""
 
 _M_PER_DEG = 111_320.0
 
@@ -194,8 +195,11 @@ def block_interval(
     dict
         ``estimate``, ``low`` and ``high`` for ``observed``, ``drift`` (west minus east, index
         units per year) and ``share`` (drift / observed); ``saved_model``, the same contrasts with
-        the saved model's curves (the model of the tables), and the drift difference to the
-        estimate; ``blocks`` per aspect group, ``points`` per group, ``n_boot``, ``level``,
+        the saved model's curves (the model of the tables), the drift difference to the estimate
+        (``drift_minus_estimate``) and whether the saved drift lies inside the interval
+        (``drift_inside``: True, False, or None when the saved model gives no drift value, for
+        example when it has no curve for the tree strata; the saved contrasts are then NaN);
+        ``blocks`` per aspect group, ``points`` per group, ``n_boot``, ``level``,
         ``min_pixels`` and ``block_km``.
     """
     if index not in ref.INDICES:
@@ -293,7 +297,11 @@ def block_interval(
         "saved_model": {
             **dict(zip(keys, saved, strict=True)),
             "drift_minus_estimate": saved[1] - central[1],
-            "drift_inside": bool(low[1] <= saved[1] <= high[1]),
+            "drift_inside": (
+                bool(low[1] <= saved[1] <= high[1])
+                if np.isfinite([saved[1], low[1], high[1]]).all()
+                else None
+            ),
         },
         "blocks": blocks_per_group,
         "points": {name: int((g == k).sum()) for k, name in enumerate(("west", "east"))},

@@ -80,6 +80,22 @@ ci = topocorr.block_interval(tables, index="nirv", block_km=5, n_boot=999)
 ci["estimate"]["drift"], ci["low"]["drift"], ci["high"]["drift"], ci["blocks"]
 ```
 
+`saved_model["drift_inside"]` is None when the saved model gives no drift value (for example, no
+curve for the tile's tree strata); the saved contrasts are then NaN.
+
 Block bootstraps with few blocks give intervals that are too narrow; the function warns below six
-blocks per aspect group. The coverage of these intervals on synthetic tiles with a known value is
-being measured for 0.2 and will be reported here.
+blocks per aspect group. The coverage of the 95 % intervals was measured on a synthetic Landsat
+5-like tile with a known value: 100 samples of 500 points per stratum, 99 resamples each, at 4 to 20
+blocks per aspect group.
+
+| Blocks per aspect group | 4 | 6 | 9 | 12 | 16 | 20 |
+|---|---|---|---|---|---|---|
+| Drift artefact | 0.89 | 0.93 | 0.95 | 0.96 | 0.96 | 0.96 |
+| Observed trend | 0.98 | 0.99 | 0.98 | 0.98 | 0.98 | 0.98 |
+| Drift share | 0.98 | 0.99 | 0.98 | 0.96 | 0.98 | 0.98 |
+
+The drift interval falls short of 95 % at 4 blocks and is close to nominal from 9; the intervals of
+the observed trend and the share are slightly conservative (0.96-0.99). Use 9 or more blocks per
+aspect group where the tile allows it (smaller `block_km`, or a larger tile). With 100 samples a
+coverage is known to about 5 percentage points, and the result comes from one synthetic tile; real
+tiles with stronger spatial clustering of c, or fewer points per stratum, may need more blocks.
