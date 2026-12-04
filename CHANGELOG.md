@@ -48,6 +48,9 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Documentation (`compare`): stack methods leave a band uncorrected where its fitted c is negative
+  (about 40 % of the usable forest observations in the red band on the Kalam Landsat 8-9 compare
+  tables), and what this means for indices that use red (NDVI, NIRv, EVI).
 - README and package description: Landsat 5-9 validated; Sentinel-2 L2A included but experimental
   until 0.3 (Sentinel-2 validation and break checks moved from 0.2 to 0.3).
 
