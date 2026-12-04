@@ -41,6 +41,7 @@ def _density(t):
 
 @pytest.mark.parametrize("drift", [0.0, 1.0])
 def test_default_output_equals_the_0_2_dev_output(drift):
+    """The frozen numbers are 0.2.0.dev0's output on Windows; equal there to the last bit."""
     frozen = json.loads(FROZEN.read_text(encoding="utf-8"))[f"drift{drift:g}"]
     out = topocorr.compare(_tables(drift=drift), methods=OLD_METHODS)
     if not isinstance(out, list):
@@ -51,7 +52,10 @@ def test_default_output_equals_the_0_2_dev_output(drift):
         got = {k: v for k, v in rows[method].items() if k != "method"}
         assert set(got) == set(expected)
         for k, v in expected.items():
-            assert (got[k] is None and v is None) or float(got[k]) == v, (method, k)
+            if v is None or k in ("points", "images", "tc_sun_both_sides"):
+                assert got[k] == v, (method, k)
+            else:  # the last bits of floating point differ between platforms' numpy builds
+                assert float(got[k]) == pytest.approx(v, rel=1e-12, abs=1e-15), (method, k)
 
 
 def test_default_methods_and_options_add_nothing():
