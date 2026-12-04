@@ -49,12 +49,21 @@ import numpy as np
 from . import _reference as ref
 from .flags import EXCLUDED
 from .sensors import BANDS
-from .stack import StackModel, load_model, split_code
+from .stack import StackModel, load_model, split_code, stratum_code
 
 DEFAULT_METHODS = ("none", "cosine", "scsc", "scsc-stack", "c-stack", "se-stack")
 """Methods compared by default (``"none"`` is the uncorrected stack)."""
-METHODS = ("none", "cosine", "c", "scsc", "scsc-stack", "c-stack", "se-stack")
+VARIANTS = ("scsc-stack-constant", "scsc-stack-non-robust", "scsc-stack-land-cover")
+"""Ablation variants of ``"scsc-stack"``: the stack model rebuilt from its stored stage-1 sums
+with a constant c per stratum (degree 0), without the robust (biweight) step of the curve fit
+(the inverse-variance weights are kept), or with the tree-cover density classes merged into one
+tree cover within each slope class (``worldcover-density`` models only)."""
+METHODS = ("none", "cosine", "c", "scsc", "scsc-stack", "c-stack", "se-stack", *VARIANTS)
 """Methods :func:`compare` can apply."""
+CV_MIN_PIXELS = 50
+"""Fewest points per stratum (stack refits) or per image fit in the cross-validated comparison."""
+_DENSITY_TREES = (11, 12, 13)
+"""Cover codes of the denser tree-cover classes, merged into cover 10 by the land-cover variant."""
 SCALE = 10000
 """Reflectance is exported as integers: round(ρ × SCALE)."""
 
@@ -140,13 +149,24 @@ def _stack_c(a: dict, model: StackModel, band: str) -> np.ndarray:
 
 
 def _correct(
-    a: dict, model: StackModel, method: str, fit_points, min_pixels: int, inputs: Sequence[dict]
+    a: dict,
+    model: StackModel,
+    method: str,
+    fit_points,
+    min_pixels: int,
+    inputs: Sequence[dict],
+    *,
+    done: dict | None = None,
+    train: np.ndarray | None = None,
 ) -> list[dict]:
     """Each of ``inputs`` (bands on the image x point grid) after the method.
 
     Per-image fits (``c``, ``scsc``, ``se-stack``) come from the data ``a["data"]`` and are
     applied to every input (an input may hold only some of the bands of the first). Excluded
-    or uncorrectable values keep their input value.
+    or uncorrectable values keep their input value. ``done``, if given, receives per band the
+    mask of the observations the method corrected (for ``"none"``: every usable observation).
+    ``train``, if given, limits the ``se-stack`` fits to those points (``fit_points`` limits the
+    other per-image fits).
     """
     data, ci, zen, usable = a["data"], a["ci"], a["zen"], a["usable"]
     codes = a["static"]["stratum"].astype(int)
@@ -154,13 +174,17 @@ def _correct(
     cz = np.cos(np.radians(zen))[:, None]
     outs = [{b: v.copy() for b, v in x.items()} for x in inputs]
     if method == "none":
+        if done is not None:
+            done.update({b: usable.copy() for b in inputs[0]})
         return outs
     if method not in METHODS:
         raise ValueError(f"unknown method {method!r}; choose from {', '.join(METHODS)}")
     for b in inputs[0]:
         y = data[b]
         pairs = [(x, out) for x, out in zip(inputs, outs, strict=True) if b in x]
+        fixed = np.zeros(usable.shape, dtype=bool)
         if method == "cosine":
+            fixed = usable & (ci > 0)
             for x, out in pairs:
                 with np.errstate(divide="ignore", invalid="ignore"):
                     out[b] = np.where(usable & (ci > 0), x[b] * cz / ci, x[b])
@@ -170,29 +194,90 @@ def _correct(
                 fit = ref.fit_c(y[t, use], ci[t, use])
                 if not fit.usable(min_pixels):
                     continue
+                fixed[t] = usable[t]
                 top = (cz[t] if method == "c" else cos_s[0] * cz[t]) + fit.c
                 for x, out in pairs:
                     out[b][t] = np.where(usable[t], x[b][t] * top / (ci[t] + fit.c), x[b][t])
         elif method in ("scsc-stack", "c-stack"):
             c = _stack_c(a, model, b)
             ok = usable & np.isfinite(c) & (c >= 0)
+            fixed = ok
             top = (cos_s * cz if method == "scsc-stack" else cz) + c
             for x, out in pairs:
                 with np.errstate(divide="ignore", invalid="ignore"):
                     out[b] = np.where(ok, x[b] * top / (ci + c), x[b])
-        else:  # se-stack
+        elif method == "se-stack":
             for t in range(y.shape[0]):
                 for code in np.unique(codes):
                     sel = codes == code
                     use = usable[t] & sel & np.isfinite(y[t])
+                    if train is not None:
+                        use &= train
                     if use.sum() < min_pixels:
                         continue
                     fit = ref.fit_c(y[t, use], ci[t, use])
                     if fit.m > 0:
+                        fixed[t] |= usable[t] & sel
                         for x, out in pairs:
                             new = x[b][t] - fit.m * (ci[t] - cz[t])
                             out[b][t] = np.where(usable[t] & sel, new, out[b][t])
+        else:  # the ablation variants are applied as "scsc-stack" with their own model
+            raise ValueError(f"{method!r} is applied through compare()")
+        if done is not None:
+            done[b] = fixed
     return outs
+
+
+def _variant_model(
+    method: str,
+    bands: Sequence[str],
+    codes: Sequence[int],
+    images: list[dict],
+    sums: np.ndarray,
+    settings: Mapping,
+) -> tuple[StackModel, dict[int, int] | None]:
+    """Build the stack model of ``method`` from stage-1 sums; return it and its stratum code map.
+
+    ``"scsc-stack"`` and ``"c-stack"`` rebuild the model as it is; the variants change one
+    setting (degree 0; ``robust`` False) or merge the strata of the tree-cover density classes
+    (``_DENSITY_TREES``) into cover 10 within each slope class, adding their sums. The code map
+    (point stratum -> model stratum) is None when the codes are unchanged.
+    """
+    settings = dict(settings)
+    mapping = None
+    if method == "scsc-stack-constant":
+        settings["degree"] = 0
+    elif method == "scsc-stack-non-robust":
+        settings["robust"] = False
+    elif method == "scsc-stack-land-cover":
+        if settings.get("strata") != "worldcover-density":
+            raise ValueError(
+                "'scsc-stack-land-cover' merges tree-cover density classes: it needs a model "
+                "fitted with strata='worldcover-density'"
+            )
+        mapping = {}
+        for code in codes:
+            cover, k = split_code(int(code))
+            mapping[int(code)] = stratum_code(10, k) if cover in _DENSITY_TREES else int(code)
+        merged = sorted(set(mapping.values()))
+        new = np.zeros((sums.shape[0], len(merged), *sums.shape[2:]))
+        for j, code in enumerate(codes):
+            new[:, merged.index(mapping[int(code)])] += sums[:, j]
+        names = {k: v for k, v in settings.get("cover_names", {}).items()
+                 if int(k) not in _DENSITY_TREES}  # fmt: skip
+        names["10"] = "trees"
+        settings["cover_names"] = names
+        codes, sums = merged, new
+    return StackModel.build(bands, codes, images, sums, settings), mapping
+
+
+def _with_codes(a: dict, mapping: dict[int, int] | None) -> dict:
+    """Return ``a`` with the points' stratum codes passed through ``mapping`` (``a`` if None)."""
+    if mapping is None:
+        return a
+    codes = a["static"]["stratum"].astype(int)
+    new = np.array([mapping.get(int(c), int(c)) for c in codes], dtype=float)
+    return {**a, "static": {**a["static"], "stratum": new}}
 
 
 def _model_series(a: dict, model: StackModel, names: Sequence[str]) -> dict:
@@ -281,6 +366,11 @@ def compare(
     harmonics: int = 2,
     min_obs: int = 20,
     exclude_loss: bool = True,
+    common_mask: bool = False,
+    cv_folds: int | None = None,
+    block_km: float = 5.0,
+    blocks: Sequence[int] | None = None,
+    seed: int = 0,
 ):
     """Compare correction methods on the tables of :func:`compare_export` (no Earth Engine calls).
 
@@ -307,6 +397,20 @@ def compare(
         Fewest clear observations of a point.
     exclude_loss : bool
         Leave points with recorded forest loss out of the metrics.
+    common_mask : bool
+        Measure every method on the same observations: those that all the methods requested
+        corrected (in NIR and the index bands). Adds the column ``observations``.
+    cv_folds : int, optional
+        Block cross-validation: square blocks of ``block_km`` (or the ``blocks`` ids, one per
+        point) are assigned to ``cv_folds`` folds at random (``seed``), and each point is
+        corrected by fits on the other folds' points only. Stack methods and the variants are
+        refitted from those points' stage-1 sums; per-image methods fit each image on them;
+        every fit needs :data:`CV_MIN_PIXELS` (50) points. These rows come from models fitted on
+        the compare points, not from the saved model, so they are not comparable with rows
+        without cross-validation. Adds ``cv_folds`` and ``cv_uncorrected`` (share of the usable
+        forest observations a method left uncorrected; None for ``"none"``).
+    block_km, blocks, seed
+        Blocks and seed of the cross-validation (unused without ``cv_folds``).
 
     Returns
     -------
@@ -320,6 +424,13 @@ def compare(
         :attr:`topocorr.StackModel.sun_both_sides`), else 0. ``compare`` then warns: it
         applies every method as named, while :func:`topocorr.correct` would use per-image
         SCS+C instead of ``"scsc-stack"`` and per-image C instead of ``"c-stack"``.
+        Columns added by the options: ``observations`` (``common_mask``), ``cv_folds`` and
+        ``cv_uncorrected`` (``cv_folds``).
+
+        For the variants (:data:`VARIANTS`) ``predicted_drift_left`` is the saved model's
+        illumination series after the variant's correction: it measures each variant against
+        the saved model's prediction and cannot rank the variants. Compare them by the data-based
+        columns, with ``cv_folds``.
 
     Examples
     --------
@@ -338,6 +449,13 @@ def compare(
     model = t.get("model")
     if not isinstance(model, StackModel):
         raise TypeError("a stack model is needed: pass model= or a manifest from compare_export")
+    if cv_folds is not None and int(cv_folds) < 2:
+        raise ValueError("cv_folds must be 2 or more (or None: no cross-validation)")
+    if "scsc-stack-land-cover" in methods and model.settings.get("strata") != "worldcover-density":
+        raise ValueError(
+            "'scsc-stack-land-cover' merges tree-cover density classes: it needs a model fitted "
+            "with strata='worldcover-density'"
+        )
     sun_both_sides = _warn_sun_both_sides(model)
     a = _arrays(t)
     codes = a["static"]["stratum"].astype(int)
@@ -348,20 +466,133 @@ def compare(
         forest &= a["static"]["loss"] == 0
     fit_points = tree & (slope >= fit_min_slope)
     series = _model_series(a, model, ref.INDICES[index])
+    inputs = [a["data"], series]
+    need = list(dict.fromkeys(["nir", *ref.INDICES[index]]))
+
+    saved = {  # the variants rebuilt from the saved model's stored sums
+        m: _variant_model(m, model.bands, model.codes, model.images, model.sums, model.settings)
+        for m in methods
+        if m in VARIANTS
+    }
+
+    def plain(method: str, done: dict | None) -> list[dict]:
+        if method in VARIANTS:
+            m_model, mapping = saved[method]
+            return _correct(_with_codes(a, mapping), m_model, "scsc-stack", fit_points,
+                            int(min_pixels), inputs, done=done)  # fmt: skip
+        return _correct(a, model, method, fit_points, int(min_pixels), inputs, done=done)
+
+    corrected = plain
+    if cv_folds is not None:
+        corrected = _cross_validated(
+            t, a, model, int(cv_folds), block_km, blocks, seed, fit_points, inputs
+        )
+
+    def mask(done: dict) -> np.ndarray:
+        return np.logical_and.reduce([done[b] for b in need])
+
+    common = None
+    if common_mask:
+        common = a["usable"].copy()
+        empty = []
+        for method in methods:
+            done: dict = {}
+            corrected(method, done)
+            own = mask(done)
+            if not (own & forest[None, :]).any():
+                empty.append(method)
+            common &= own
+        if not (common & forest[None, :]).any():
+            raise ValueError(
+                "common_mask: no forest observation was corrected by every method"
+                + (f" ({', '.join(empty)} corrected none)" if empty else "")
+                + "; leave such methods out or lower min_pixels"
+            )
     rows = []
     for method in methods:
-        bands, predicted = _correct(
-            a, model, method, fit_points, int(min_pixels), [a["data"], series]
-        )
+        done = {}
+        bands, predicted = corrected(method, done)
         row = {"method": method, "points": int(forest.sum()), "images": int(a["zen"].size)}
         row["tc_sun_both_sides"] = sun_both_sides
-        row.update(_metrics(a, bands, predicted, forest, index, int(harmonics), int(min_obs)))
+        on = a if common is None else {**a, "usable": common}
+        row.update(_metrics(on, bands, predicted, forest, index, int(harmonics), int(min_obs)))
+        if common is not None:
+            row["observations"] = int((common & forest[None, :]).sum())
+        if cv_folds is not None:
+            usable = a["usable"] & forest[None, :]
+            left = usable & ~mask(done)
+            row["cv_folds"] = int(cv_folds)
+            row["cv_uncorrected"] = (
+                None if method == "none" else float(left.sum() / max(int(usable.sum()), 1))
+            )
         rows.append(row)
     try:
         import pandas as pd
     except ImportError:
         return rows
     return pd.DataFrame(rows).set_index("method")
+
+
+def _folds(static: Mapping, k: int, block_km: float, blocks, seed: int) -> np.ndarray:
+    """Fold of each point: square blocks (or ``blocks`` ids) assigned to ``k`` folds at random."""
+    from .interval import _block_ids
+
+    if blocks is None:
+        raw = _block_ids(static, block_km)
+    else:
+        raw = np.asarray(blocks).astype(int)
+        if raw.shape != np.asarray(static["stratum"]).shape:
+            raise ValueError("blocks must give one id per point")
+    _, block = np.unique(raw, return_inverse=True)
+    n = int(block.max()) + 1
+    if n < k:
+        raise ValueError(f"only {n} blocks for {k} folds: use smaller blocks or fewer folds")
+    fold_of = np.random.default_rng(seed).permutation(np.arange(n) % k)
+    return fold_of[block]
+
+
+def _cross_validated(t, a, model, k, block_km, blocks, seed, fit_points, inputs):
+    """``corrected(method, done)`` where each point's correction comes from the other folds.
+
+    Stack methods and their variants are refitted from the stage-1 sums of the other folds'
+    points (tree strata, ``min_pixels`` :data:`CV_MIN_PIXELS`); per-image methods fit each image
+    on the other folds' points. The predicted series (``inputs[1]``) stays the saved model's.
+    """
+    from .interval import _block_sums, _fit_points, _table_images
+
+    fold = _folds(a["static"], k, block_km, blocks, seed)
+    tree_codes = [c for c in model.codes if _is_tree(model, c)]
+    names = [b for b in model.bands if b in a["data"]]
+    sums = _block_sums(a, _fit_points(a, model), fold, tree_codes, names)
+    total = sums.sum(axis=0)
+    images = _table_images(t)
+    settings = {**model.settings, "min_pixels": CV_MIN_PIXELS}
+
+    def corrected(method: str, done: dict) -> list[dict]:
+        if method in ("none", "cosine"):  # nothing fitted
+            return _correct(a, model, method, fit_points, CV_MIN_PIXELS, inputs, done=done)
+        outs = [{b: np.full(x[b].shape, np.nan) for b in x} for x in inputs]
+        for f in range(k):
+            train, test = fold != f, fold == f
+            part: dict = {}
+            if method in ("scsc-stack", "c-stack", *VARIANTS):
+                m_f, mapping = _variant_model(
+                    method, names, tree_codes, images, total - sums[f], settings
+                )
+                base = "c-stack" if method == "c-stack" else "scsc-stack"
+                res = _correct(_with_codes(a, mapping), m_f, base, fit_points, CV_MIN_PIXELS,
+                               inputs, done=part)  # fmt: skip
+            else:
+                res = _correct(a, model, method, fit_points & train, CV_MIN_PIXELS, inputs,
+                               done=part, train=train)  # fmt: skip
+            for out, r in zip(outs, res, strict=True):
+                for b in out:
+                    out[b][:, test] = r[b][:, test]
+            for b, m in part.items():
+                done.setdefault(b, np.zeros(m.shape, dtype=bool))[:, test] = m[:, test]
+        return outs
+
+    return corrected
 
 
 def _warn_sun_both_sides(model: StackModel) -> int:

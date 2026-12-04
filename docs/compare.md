@@ -63,6 +63,46 @@ remove: the drift trend is 7 x 10⁻⁶ per year, `scsc-stack` and `c-stack` lea
 (bands with c < 0 stay uncorrected), `se-stack` 7.9 x 10⁻⁵, while per-image C and SCS+C leave 1.3-1.7 x 10⁻⁴ with 0.7-2.3 % of points
 at 0.001 or more, and cosine 6.7 % of points.
 
+## Ablation variants, a common mask and block cross-validation
+
+Three variants of `scsc-stack` take one part of the stack model away. Each is rebuilt from the
+stage-1 sums stored in the model, so no Earth Engine call is needed; ask for them by name in
+`methods` (they are not in the default list).
+
+| Method | The stack model rebuilt with |
+|---|---|
+| `scsc-stack-constant` | one constant c per stratum (stage 2 with degree 0) |
+| `scsc-stack-non-robust` | the c(θz) curve fitted without the robust (Tukey biweight) step; the inverse-variance weights are kept, as with `fit(robust=False)` |
+| `scsc-stack-land-cover` | the tree-cover density classes merged into one tree cover within each slope class (their sums added); only for models fitted with `strata="worldcover-density"` |
+
+```python
+from topocorr.comparison import VARIANTS
+
+methods = ["none", "scsc", "scsc-stack", *VARIANTS]
+table = topocorr.compare("kalam_compare_oli.json", methods=methods, common_mask=True)
+cv = topocorr.compare("kalam_compare_oli.json", methods=methods, cv_folds=5, block_km=5)
+```
+
+**Predicted drift left cannot rank the variants.** For a variant it is the saved model's
+illumination series after the variant's correction, so it measures the variant against the saved
+model's own prediction. Compare the variants by the data-based columns (illumination correlation,
+sunlit-shaded gap, temporal SD), with cross-validation.
+
+**`common_mask=True`** measures every method on the same observations: those that all the
+requested methods corrected in NIR and the index bands. Each method otherwise keeps the
+observations it could not correct at their input values (for example, a band whose stack c is
+negative, often red in dense forest), so methods that correct fewer observations can look closer to
+the uncorrected data. The column `observations` gives the number used. With a method that corrects
+nothing (for example, too few points per fit), `compare` stops with an error that names it.
+
+**Block cross-validation** (`cv_folds=5`): square blocks of `block_km` (or `blocks=`, one id per
+point) are assigned to folds at random (`seed`), and each point is corrected only by fits on the
+other folds' points. The stack methods and the variants are refitted from those points' stage-1
+sums; per-image methods fit each image on them; every fit needs 50 points (`CV_MIN_PIXELS`). These
+rows come from models fitted on the compare points, not from the saved model behind `diagnose`, so
+they are not comparable with rows without cross-validation; compare cross-validated rows with each
+other. `cv_uncorrected` gives the share of usable forest observations a method left uncorrected.
+
 ## An interval for the west-east drift contrast
 
 `block_interval(tables, index="nirv")` measures, over the tile's tree points, the median trend of

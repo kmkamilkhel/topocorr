@@ -154,7 +154,18 @@ def test_compare_needs_a_model():
 
 
 def test_methods_list():
-    assert set(METHODS) == {"none", "cosine", "c", "scsc", "scsc-stack", "c-stack", "se-stack"}
+    assert set(METHODS) == {
+        "none",
+        "cosine",
+        "c",
+        "scsc",
+        "scsc-stack",
+        "c-stack",
+        "se-stack",
+        "scsc-stack-constant",
+        "scsc-stack-non-robust",
+        "scsc-stack-land-cover",
+    }
 
 
 def test_near_the_equator_compare_warns_and_records_it():

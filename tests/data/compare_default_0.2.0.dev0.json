@@ -1,0 +1,202 @@
+{
+ "drift0": {
+  "columns": [
+   "points",
+   "images",
+   "tc_sun_both_sides",
+   "illumination_r",
+   "sunlit_shaded_gap",
+   "temporal_sd_nir",
+   "temporal_sd_nirv",
+   "out_of_range",
+   "predicted_drift_left",
+   "predicted_drift_high"
+  ],
+  "rows": {
+   "none": {
+    "points": 300.0,
+    "images": 60.0,
+    "tc_sun_both_sides": 0.0,
+    "illumination_r": 0.9997060604531494,
+    "sunlit_shaded_gap": 0.6296046229734996,
+    "temporal_sd_nir": 0.0018935526605562815,
+    "temporal_sd_nirv": 0.0034266827775476507,
+    "out_of_range": 0.0,
+    "predicted_drift_left": 2.0014928351914927e-06,
+    "predicted_drift_high": 0.0
+   },
+   "cosine": {
+    "points": 300.0,
+    "images": 60.0,
+    "tc_sun_both_sides": 0.0,
+    "illumination_r": -0.8717356630047677,
+    "sunlit_shaded_gap": -0.15834648087939324,
+    "temporal_sd_nir": 0.002064704740171062,
+    "temporal_sd_nirv": 0.0037896393713601683,
+    "out_of_range": 0.0012552617173490382,
+    "predicted_drift_left": 3.0034807585693578e-06,
+    "predicted_drift_high": 0.05333333333333334
+   },
+   "c": {
+    "points": 300.0,
+    "images": 60.0,
+    "tc_sun_both_sides": 0.0,
+    "illumination_r": 0.002596593165327758,
+    "sunlit_shaded_gap": 1.5182367022151079e-05,
+    "temporal_sd_nir": 0.0020174868533617933,
+    "temporal_sd_nirv": 0.0037403680844707294,
+    "out_of_range": 0.0,
+    "predicted_drift_left": 4.526183063512596e-06,
+    "predicted_drift_high": 0.0
+   },
+   "scsc": {
+    "points": 300.0,
+    "images": 60.0,
+    "tc_sun_both_sides": 0.0,
+    "illumination_r": 0.21995989059588683,
+    "sunlit_shaded_gap": 0.01882386625566853,
+    "temporal_sd_nir": 0.001889542028468354,
+    "temporal_sd_nirv": 0.0034515100935873493,
+    "out_of_range": 0.0,
+    "predicted_drift_left": 4.8633697844614495e-06,
+    "predicted_drift_high": 0.0
+   },
+   "scsc-stack": {
+    "points": 300.0,
+    "images": 60.0,
+    "tc_sun_both_sides": 0.0,
+    "illumination_r": 0.21533706021529608,
+    "sunlit_shaded_gap": 0.018206082745834504,
+    "temporal_sd_nir": 0.0018847594497943176,
+    "temporal_sd_nirv": 0.003460639536087253,
+    "out_of_range": 0.0,
+    "predicted_drift_left": 2.8300755535106997e-07,
+    "predicted_drift_high": 0.0
+   },
+   "c-stack": {
+    "points": 300.0,
+    "images": 60.0,
+    "tc_sun_both_sides": 0.0,
+    "illumination_r": 0.01215758152681454,
+    "sunlit_shaded_gap": 0.00034579005992236254,
+    "temporal_sd_nir": 0.00201929665157541,
+    "temporal_sd_nirv": 0.0037421802991902653,
+    "out_of_range": 0.0,
+    "predicted_drift_left": 0.0,
+    "predicted_drift_high": 0.0
+   },
+   "se-stack": {
+    "points": 300.0,
+    "images": 60.0,
+    "tc_sun_both_sides": 0.0,
+    "illumination_r": -0.0003082409033955422,
+    "sunlit_shaded_gap": -3.391474391924701e-05,
+    "temporal_sd_nir": 0.0018700012704305608,
+    "temporal_sd_nirv": 0.003429101152454781,
+    "out_of_range": 0.0,
+    "predicted_drift_left": 4.541511369047755e-06,
+    "predicted_drift_high": 0.0
+   }
+  }
+ },
+ "drift1": {
+  "columns": [
+   "points",
+   "images",
+   "tc_sun_both_sides",
+   "illumination_r",
+   "sunlit_shaded_gap",
+   "temporal_sd_nir",
+   "temporal_sd_nirv",
+   "out_of_range",
+   "predicted_drift_left",
+   "predicted_drift_high"
+  ],
+  "rows": {
+   "none": {
+    "points": 300.0,
+    "images": 60.0,
+    "tc_sun_both_sides": 0.0,
+    "illumination_r": 0.9996654565766637,
+    "sunlit_shaded_gap": 0.5975210882827684,
+    "temporal_sd_nir": 0.002024873163205843,
+    "temporal_sd_nirv": 0.0034788233571933147,
+    "out_of_range": 0.0,
+    "predicted_drift_left": 0.0014260559807340774,
+    "predicted_drift_high": 0.66
+   },
+   "cosine": {
+    "points": 300.0,
+    "images": 60.0,
+    "tc_sun_both_sides": 0.0,
+    "illumination_r": -0.8913577975648541,
+    "sunlit_shaded_gap": -0.1337780124653723,
+    "temporal_sd_nir": 0.002050535411222406,
+    "temporal_sd_nirv": 0.003751789932427684,
+    "out_of_range": 0.0010191678354371202,
+    "predicted_drift_left": 0.0004510462132654202,
+    "predicted_drift_high": 0.2966666666666667
+   },
+   "c": {
+    "points": 300.0,
+    "images": 60.0,
+    "tc_sun_both_sides": 0.0,
+    "illumination_r": 0.0013117527172909773,
+    "sunlit_shaded_gap": 7.001550848707669e-06,
+    "temporal_sd_nir": 0.0020173242898015318,
+    "temporal_sd_nirv": 0.003703102126689994,
+    "out_of_range": 0.0,
+    "predicted_drift_left": 8.266535266244807e-06,
+    "predicted_drift_high": 0.0
+   },
+   "scsc": {
+    "points": 300.0,
+    "images": 60.0,
+    "tc_sun_both_sides": 0.0,
+    "illumination_r": 0.23296838948015225,
+    "sunlit_shaded_gap": 0.018068723882974515,
+    "temporal_sd_nir": 0.001871142381175258,
+    "temporal_sd_nirv": 0.003438123985655183,
+    "out_of_range": 0.0,
+    "predicted_drift_left": 7.408775679415818e-05,
+    "predicted_drift_high": 0.0
+   },
+   "scsc-stack": {
+    "points": 300.0,
+    "images": 60.0,
+    "tc_sun_both_sides": 0.0,
+    "illumination_r": 0.23255369341750107,
+    "sunlit_shaded_gap": 0.017639196870694554,
+    "temporal_sd_nir": 0.0018696075012264177,
+    "temporal_sd_nirv": 0.003440878562271185,
+    "out_of_range": 0.0,
+    "predicted_drift_left": 8.967667449106084e-05,
+    "predicted_drift_high": 0.0
+   },
+   "c-stack": {
+    "points": 300.0,
+    "images": 60.0,
+    "tc_sun_both_sides": 0.0,
+    "illumination_r": -0.005171808802243076,
+    "sunlit_shaded_gap": -0.00012770123846474554,
+    "temporal_sd_nir": 0.0020184047831637124,
+    "temporal_sd_nirv": 0.003700190908996155,
+    "out_of_range": 0.0,
+    "predicted_drift_left": 0.0,
+    "predicted_drift_high": 0.0
+   },
+   "se-stack": {
+    "points": 300.0,
+    "images": 60.0,
+    "tc_sun_both_sides": 0.0,
+    "illumination_r": -0.00016497516753574945,
+    "sunlit_shaded_gap": 1.9793225839115826e-05,
+    "temporal_sd_nir": 0.0018741953572803372,
+    "temporal_sd_nirv": 0.003414010600266141,
+    "out_of_range": 0.0,
+    "predicted_drift_left": 1.0615615940986462e-05,
+    "predicted_drift_high": 0.0
+   }
+  }
+ }
+}
