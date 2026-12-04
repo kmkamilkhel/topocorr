@@ -62,3 +62,42 @@ Landsat 5 (1990-2011; 172 images, 5,841 forest points). On Landsat 8-9 there is 
 remove: the drift trend is 7 x 10⁻⁶ per year, `scsc-stack` and `c-stack` leave about 1.5 x 10⁻⁵
 (bands with c < 0 stay uncorrected), `se-stack` 7.9 x 10⁻⁵, while per-image C and SCS+C leave 1.3-1.7 x 10⁻⁴ with 0.7-2.3 % of points
 at 0.001 or more, and cosine 6.7 % of points.
+
+## An interval for the west-east drift contrast
+
+`block_interval(tables, index="nirv")` measures, over the tile's tree points, the median trend of
+west-facing minus east-facing slopes for the observed index, the drift artefact and their ratio,
+and gives a percentile interval from a spatial block bootstrap. Each resample draws blocks of points
+with replacement (5 km squares by default), refits the c(θz) curves from those points and recomputes
+the drift artefact, so the interval carries the uncertainty of c together with the spatial sampling.
+The interval belongs to a model fitted from the compare points; the result also gives the same
+contrasts with the saved model (`saved_model`), which was fitted on a different sample and can
+differ, mostly at low solar zenith in dense forest.
+
+```python
+tables = topocorr.load_tables("kalam_compare_l5.json")
+ci = topocorr.block_interval(tables, index="nirv", block_km=5, n_boot=999)
+ci["estimate"]["drift"], ci["low"]["drift"], ci["high"]["drift"], ci["blocks"]
+```
+
+`saved_model["drift_inside"]` is None when the saved model gives no drift value (for example, no
+curve for the tile's tree strata); the saved contrasts are then NaN.
+
+Block bootstraps with few blocks give intervals that are too narrow; the function warns below six
+blocks per aspect group. The coverage of the 95 % intervals was measured on a synthetic Landsat
+5-like tile with a known value: 100 samples of 500 points per stratum, 99 resamples each, at 4 to 20
+blocks per aspect group.
+
+| Blocks per aspect group | 4 | 6 | 9 | 12 | 16 | 20 |
+|---|---|---|---|---|---|---|
+| Drift artefact | 0.89 | 0.93 | 0.95 | 0.96 | 0.96 | 0.96 |
+| Observed trend | 0.98 | 0.99 | 0.98 | 0.98 | 0.98 | 0.98 |
+| Drift share | 0.98 | 0.99 | 0.98 | 0.96 | 0.98 | 0.98 |
+
+The drift interval falls short of 95 % at 4 blocks and is close to nominal from 9; the intervals of
+the observed trend and the share are slightly conservative (0.96-0.99). Use 9 or more blocks per
+aspect group where the tile allows it. In this run more blocks meant smaller blocks on the same
+24 km tile (12 km squares at 4 blocks, about 5-6 km at 20); smaller blocks were not tested. With 100
+samples a coverage is known to about 5 percentage points, and the result comes from one synthetic
+tile; real tiles with stronger spatial clustering of c, or fewer points per stratum, may need more
+blocks.
