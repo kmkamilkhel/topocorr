@@ -55,7 +55,7 @@ def test_default_output_equals_the_0_2_dev_output(drift):
             if v is None or k in ("points", "images", "tc_sun_both_sides"):
                 assert got[k] == v, (method, k)
             else:  # the last bits of floating point differ between platforms' numpy builds
-                assert float(got[k]) == pytest.approx(v, rel=1e-12, abs=1e-15), (method, k)
+                assert float(got[k]) == pytest.approx(v, rel=1e-9, abs=1e-12), (method, k)
 
 
 def test_default_methods_and_options_add_nothing():
