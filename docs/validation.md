@@ -53,7 +53,7 @@ Copernicus GLO-30 tiles).
   per-image c (`sun_both_sides`).
 - `compare` reports the predicted drift left from the stack model, not a drift measured in the
   data; see [Comparing methods](compare.md).
-- Sentinel-2 is not validated in 0.1.
+- Sentinel-2 is not validated in 0.1 or 0.2; its validation is planned for 0.3.
 
 The results at the individual sites will be added here, with the paper's DOI, once the method paper
 is published.

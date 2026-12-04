@@ -4,7 +4,7 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-04
 
 ### Added
 
@@ -53,7 +53,6 @@ uses [Semantic Versioning](https://semver.org/).
   tables), and what this means for indices that use red (NDVI, NIRv, EVI).
 - README and package description: Landsat 5-9 validated; Sentinel-2 L2A included but experimental
   until 0.3 (Sentinel-2 validation and break checks moved from 0.2 to 0.3).
-
 - Citation: Zenodo DOIs (all versions 10.5281/zenodo.24195254; version 0.1.0
   10.5281/zenodo.24195255) in CITATION.cff, README and the documentation; title as on Zenodo.
 - Documented Earth Engine use as measured ranges: `diagnose` map, Landsat 5, 1.7-3.9 EECU-hours;
