@@ -30,8 +30,8 @@ more than one risk class, recorded forest loss). ``risk_class`` is computed as i
 ``geometry_trend`` is the Theil–Sen slope of the deseasonalised cos i. The interval ``share_low`` to
 ``share_high`` brackets the drift share: the drift artefact repeated with c ± :data:`BRACKET_SE`
 standard errors of the stage-2 curve, spanning those two results and the central one. The bracket
-is wider than ± 2 standard errors because the curve's standard error understates how much c
-depends on which pixels were sampled (see :data:`BETWEEN_SAMPLE_RATIO`).
+is wider than ± 2 standard errors to allow for the choice of sample pixels (see
+:data:`BETWEEN_SAMPLE_RATIO`); it can still understate the uncertainty of c, most at high sun.
 The NumPy twin of the per-pixel computation is :func:`topocorr._reference.diagnose_pixel`.
 """
 
@@ -75,10 +75,11 @@ OUTPUT_BANDS = (
 BETWEEN_SAMPLE_RATIO = 1.5
 """Between-sample standard deviation of c divided by the stage-2 curve's standard error.
 
-Refitting the stack model on 10 random halves of the fixed points (Kalam and Ghandruk, Landsat 5/7
-and 8-9, forest strata, solar zenith 30, 45 and 60°) spread c more than the curve's standard error
-says (median 1.54 over 288 stratum and zenith cells): the curve error covers the scatter between
-images, not the choice of pixels.
+Refitting the stack model on 10 random halves of one fixed point set, the same pixels in every
+image (Kalam and Ghandruk, Landsat 5/7 and 8-9, forest strata, solar zenith 30, 45 and 60°),
+spread c by a median 1.54 standard errors (288 stratum and zenith cells). Refits on other samples
+of places spread c further, most at lower solar zenith, so the value measures one kind of
+resampling, not the full uncertainty of c.
 """
 
 BRACKET_SE = 2.0 * math.sqrt(1.0 + BETWEEN_SAMPLE_RATIO**2)

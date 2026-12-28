@@ -55,9 +55,10 @@ assessable); with it, `diagnose` warns that the classes it keeps there are not l
 its computation on large maps.
 
 The bracket `share_low` to `share_high` repeats the drift artefact with c moved by 3.6 standard
-errors of the stage-2 curve. At low solar zenith in dense forest strata, curves fitted to different
-samples of the same tile can differ by more than that, so the bracket may understate the uncertainty
-of c there; `unstable_c` is a caution, not a complete test.
+errors of the stage-2 curve. Curves fitted to other samples of places in the same tile can differ
+by more, most at high sun (low solar zenith), so the bracket can understate the uncertainty of c;
+it also leaves out how c departs locally from the tile's curve (see [Validation](validation.md)).
+`unstable_c` is a caution, not a complete test.
 
 The drift artefact can create or flip a trend with no vegetation change; the risk class is based on
 it. The total illumination effect also contains the scaling of a real trend: on a steep shaded slope
