@@ -44,10 +44,13 @@ found more:
   standard errors.
 - Where the sample pixels change from image to image, the choice of pixels enters the scatter
   between images, which the curve's standard error includes; where they repeat, it does not.
-  `fit` uses one seed for all images, and whether that repeats the pixels is not yet established.
+  `fit` uses one seed for all images, yet its sample pixels change from image to image: in two
+  Landsat 5 images with largely the same usable pixels, the same seed picked shared pixels only as
+  often as chance.
 
-The bracket therefore understates the uncertainty of c for models fitted to one fixed set of points,
-most at high sun, and it leaves out how c departs locally from the tile's curve. Read it, and
+The bracket therefore understates the uncertainty of c, most at high sun, for models of `fit` as
+well as for models fitted to one fixed set of points, and it leaves out how c departs locally from
+the tile's curve. Read it, and
 `unstable_c`, as a caution, not a complete test.
 
 ## Earth Engine against an independent NumPy path
