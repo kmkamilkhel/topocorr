@@ -15,6 +15,17 @@ uses [Semantic Versioning](https://semver.org/).
   unchanged. `mask_unassessed=False` gives the 0.2 output; `status=False` still gives the 0.1
   output.
 
+### Fixed
+
+- Documentation of the share bracket (`share_low`, `share_high`) on the validation and drift pages
+  and in the `artefact` docstrings: its 1.5 ratio comes from random halves of one fixed point set
+  at 30-60° solar zenith; refits on other samples of places spread c further, most at high sun, so
+  the bracket can understate the uncertainty of c. The validation page says which models were
+  tested and that the synthetic test figures come from one random seed. The validation page also
+  notes that stage-2 curves sit slightly low with small samples. No change in behaviour.
+- README and docs: Sentinel-2 L2A validation and break checks at sensor switches move from 0.3 to
+  0.4; Sentinel-2 stays experimental until then.
+
 ## [0.2.0] - 2026-12-04
 
 ### Added
