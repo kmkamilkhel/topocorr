@@ -6,6 +6,15 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `block_sd(model, tables, block_km=5, n_boot=100)`: the variation of each c(θz) curve between
+  places, from spatial block resamples of the compare points, stored in the model as a covariance
+  of the curve coefficients (`StackModel.block_cov`, saved with the model). With it, `diagnose`
+  brackets the drift share with c ± 2 √(se² + sd²) instead of c ± 3.6 se; property `tc_bracket`
+  ("se" or "se+block"). Models without it behave as before, and their saved form and `id` are
+  unchanged.
+
 ## [0.2.0] - 2026-12-04
 
 ### Added
