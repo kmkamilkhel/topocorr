@@ -71,10 +71,8 @@ Copernicus GLO-30 tiles).
 - The `share_low`-`share_high` bracket can understate the uncertainty of c, most at high sun, and
   leaves out local departures of c from the tile's curve (above).
 - Stage 2 weights each image by the sampling variance of its own c, which is computed from the same
-  fitted slope as c, so images whose c came out low weigh slightly more. The curves therefore sit a
-  little low, and more so with fewer sample pixels per stratum: in tests on cached point tables,
-  about half a standard error lower at half the default sample. The effect on the drift share was
-  small (median change below 0.01).
+  fitted slope as c, so images whose c came out low weigh slightly more. The curves therefore sit
+  slightly low, more so with fewer sample pixels per stratum.
 - The drift artefact rests on the stack model; near the equator one c(zenith) curve cannot follow
   per-image c (`sun_both_sides`).
 - `compare` reports the predicted drift left from the stack model, not a drift measured in the
