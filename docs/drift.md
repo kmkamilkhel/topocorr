@@ -58,7 +58,8 @@ The bracket `share_low` to `share_high` repeats the drift artefact with c moved 
 errors of the stage-2 curve. Curves fitted to other samples of places in the same tile can differ
 by more, most at high sun (low solar zenith), so the bracket can understate the uncertainty of c;
 it also leaves out how c departs locally from the tile's curve (see [Validation](validation.md)).
-`unstable_c` is a caution, not a complete test.
+`unstable_c` is a caution, not a complete test. `block_sd` adds the variation of c between places,
+measured from the compare points, to the bracket (see [Comparing methods](compare.md)).
 
 The drift artefact can create or flip a trend with no vegetation change; the risk class is based on
 it. The total illumination effect also contains the scaling of a real trend: on a steep shaded slope

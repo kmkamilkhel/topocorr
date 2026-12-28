@@ -102,6 +102,12 @@ def _bracket_terms(model: StackModel, band: str, code: int) -> tuple[np.ndarray,
     return cov + np.asarray(block, dtype="float64"), 2.0
 
 
+def _bracket_kind(models: Mapping[str, StackModel]) -> str:
+    """'se+block' when at least one curve of the models has a block covariance, else 'se'."""
+    has = any(cov for m in models.values() for cov in m.block_cov.values())
+    return "se+block" if has else "se"
+
+
 def _bracket_half_width(
     model: StackModel, band: str, code: int, zenith: float | np.ndarray
 ) -> float | np.ndarray:
@@ -234,9 +240,10 @@ def diagnose(
         Bands :data:`OUTPUT_BANDS` (without ``status`` when ``status=False``) on the 30 m grid
         of the first image; properties
         ``tc_index``, ``tc_harmonics``, ``tc_min_obs``, ``tc_mask_unassessed``, ``tc_bracket``
-        (with ``status``: "se+block" when a model carries a block covariance from
-        :func:`topocorr.block_sd`, so the share bracket is c ± 2 √(se² + sd²) for its curves
-        that have one; "se" when the bracket is c ± :data:`BRACKET_SE` se throughout) and
+        (with ``status``: "se+block" when at least one curve of the models has a block
+        covariance from :func:`topocorr.block_sd`, so the share bracket is c ± 2 √(se² + sd²)
+        for the curves that have one; "se" when the bracket is c ± :data:`BRACKET_SE` se
+        throughout) and
         ``tc_sun_both_sides`` (1 when a
         model's images have the sun north of the tile in some images and south of it in others,
         :attr:`topocorr.StackModel.sun_both_sides`; ``diagnose`` then warns, as the
@@ -430,9 +437,7 @@ def diagnose(
             risk = risk.updateMask(status_band.bitwiseAnd(_status.BLOCKING).eq(0))
         extra = [status_band]
         properties["tc_mask_unassessed"] = int(bool(mask_unassessed))
-        properties["tc_bracket"] = (
-            "se+block" if any(m.block_info is not None for m in models.values()) else "se"
-        )
+        properties["tc_bracket"] = _bracket_kind(models)
     return ee.Image.cat(
         [
             obs_t.rename("observed_trend"),

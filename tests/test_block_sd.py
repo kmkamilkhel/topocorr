@@ -1,5 +1,6 @@
 """block_sd(): the block covariance of the c(θz) curves for the share bracket (NumPy)."""
 
+import dataclasses
 import warnings
 
 import numpy as np
@@ -9,7 +10,7 @@ from test_compare import N_IMAGES, N_POINTS, _tables
 import topocorr
 from topocorr import _reference as ref
 from topocorr import interval as iv
-from topocorr.artefact import BRACKET_SE, _bracket_half_width
+from topocorr.artefact import BRACKET_SE, _bracket_half_width, _bracket_kind
 from topocorr.comparison import BANDS, SCALE
 from topocorr.stack import StackModel, load_model
 
@@ -199,3 +200,20 @@ def test_refits_of_another_degree_give_no_block_cov():
         out = topocorr.block_sd(t["model"], t, blocks=_blocks(), n_boot=20)
     assert any("keep the c ± 3.6 se bracket" in str(r.message) for r in record)
     assert 11 not in out.block_cov["nir"]
+    assert out.block_info is not None and out.block_info["curves"] == 0
+    assert _bracket_kind({"OLI": out}) == "se"  # no curve has a block covariance
+
+
+def test_bracket_kind_needs_a_curve_with_a_block_cov(tables, with_block):
+    assert _bracket_kind({"OLI": tables["model"]}) == "se"
+    assert _bracket_kind({"OLI": with_block}) == "se+block"
+    assert _bracket_kind({"OLI": tables["model"], "TM/ETM+": with_block}) == "se+block"
+
+
+def test_no_usable_fit_points_raise(tables):
+    t = dict(tables, points=dict(tables["points"], loss=np.ones(N_POINTS)))
+    t["model"] = dataclasses.replace(
+        tables["model"], settings={**tables["model"].settings, "strata": "worldcover-density"}
+    )
+    with pytest.raises(ValueError, match="no usable fit points"):
+        topocorr.block_sd(t["model"], t, blocks=_blocks())

@@ -178,7 +178,8 @@ Each resample draws 5 km blocks of points with replacement and refits every curv
 `block_interval` does. The covariance of the refitted curves' coefficients is stored per band and
 curve (`model.block_cov`), in the same form as the curve's own coefficient covariance, and
 `diagnose` brackets the drift share with c ± 2 √(se² + sd²), where sd² is that covariance evaluated
-at the image's solar zenith. The variance is therefore never negative.
+at the image's solar zenith. The variance is therefore never negative. The new bracket is usually
+wider than c ± 3.6 se, but it can be narrower where c varies little between places.
 
 - The covariance is not scaled for the number of points: the variation of c between places does
   not shrink with more points per stratum. Tables with fewer points per stratum than the model's

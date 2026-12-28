@@ -411,9 +411,10 @@ def block_sd(
     StackModel
         A copy of ``model`` with :attr:`StackModel.block_cov` and
         :attr:`StackModel.block_info` (``block_km``, ``blocks``, ``n_boot``, ``min_pixels``,
-        ``seed``, ``points_per_stratum`` (median fit points per stratum in the tables),
-        ``samples_per_stratum`` (the model's), ``scaled`` (always False), ``curves`` (curves with
-        a block covariance) and ``curves_without`` (curves left with the released bracket)).
+        ``min_resamples``, ``seed``, ``points_per_stratum`` (median fit points per stratum in the
+        tables), ``samples_per_stratum`` (the model's), ``scaled`` (always False), ``curves``
+        (curves with a block covariance) and ``curves_without`` (curves left with the released
+        bracket)).
         Saved with :meth:`StackModel.to_json`, the covariance is kept.
 
     Warns
@@ -431,6 +432,11 @@ def block_sd(
     point_codes = st["stratum"].astype(int)
     fit = _fit_points(a, model)
     bands = [b for b in model.bands if b in a["data"]]
+    if not fit.any():
+        raise ValueError(
+            "the tables have no usable fit points (none in the model's strata, slope range and, "
+            "for worldcover-density models, without forest loss)"
+        )
     if blocks is None:
         block_raw = _block_ids(st, block_km)
     else:
