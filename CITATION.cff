@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it using these metadata."
 title: "topocorr: terrain illumination correction and illumination-artefact tests for Landsat time series in Google Earth Engine"
 type: software
-version: 0.2.0
-date-released: "2026-12-04"
+version: 0.3.0
+date-released: "2026-12-29"
 doi: 10.5281/zenodo.24195254
 identifiers:
   - type: doi
