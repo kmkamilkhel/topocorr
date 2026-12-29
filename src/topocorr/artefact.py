@@ -24,8 +24,8 @@ without a usable curve in the pixel's stratum, or no defined share).
 blocking reasons (too few observations, no usable curve, sun on both sides of the tile, no defined
 share), whose pixels are not assessable and must not be read as low risk, and four cautions
 (land-cover fallback curve, observations outside the curve's zenith range, a bracket that spans
-more than one risk class, recorded forest loss). ``risk_class`` is computed as in 0.1;
-``mask_unassessed=True`` masks it where a blocking reason applies.
+more than one risk class, recorded forest loss). ``risk_class`` is computed as in 0.1 and, with the
+``status`` band (the default), masked where a blocking reason applies (``mask_unassessed``).
 
 ``geometry_trend`` is the Theil–Sen slope of the deseasonalised cos i. The interval ``share_low`` to
 ``share_high`` brackets the drift share: the drift artefact repeated with c ± :data:`BRACKET_SE`
@@ -200,7 +200,7 @@ def diagnose(
     trend_threshold: float = 0.001,
     shadow_search: int | None = None,
     status: bool = True,
-    mask_unassessed: bool = False,
+    mask_unassessed: bool | None = None,
 ) -> ee.Image:
     """Map how much of each pixel's index trend comes from illumination (drift and total).
 
@@ -227,12 +227,12 @@ def diagnose(
         Add the ``status`` band (default). With False the image is the 0.1 output: the bands of
         :data:`OUTPUT_BANDS` without ``status`` and no ``tc_mask_unassessed`` property, which saves
         the band's computation.
-    mask_unassessed : bool
+    mask_unassessed : bool, optional
         Mask ``risk_class`` where ``status`` has a blocking bit (:data:`topocorr.status.BLOCKING`).
-        False by default in 0.2, which keeps ``risk_class`` as in 0.1; the default becomes True
-        in 0.3. With False, pixels with a blocking reason are not assessable even where their
-        ``risk_class`` is 1-4 (this happens only where the sun is on both sides of the tile;
-        ``diagnose`` then warns).
+        By default (None) True with ``status=True`` and False with ``status=False``; True needs
+        the status band. With False, ``risk_class`` is as in 0.1 and 0.2: pixels with a blocking
+        reason are not assessable even where their ``risk_class`` is 1-4 (this happens only where
+        the sun is on both sides of the tile; ``diagnose`` then warns).
 
     Returns
     -------
@@ -255,8 +255,7 @@ def diagnose(
         raise ValueError("harmonics must be 1, 2 or 3")
     if int(min_obs) < 2 * int(harmonics) + 3:
         raise ValueError("min_obs must exceed the number of harmonic terms by at least 2")
-    if mask_unassessed and not status:
-        raise ValueError("mask_unassessed needs the status band (status=True)")
+    mask_unassessed = _resolve_mask_unassessed(status, mask_unassessed)
     models = _models_by_family(model)
     sun_both_sides = _warn_sun_both_sides(models)
     if status:
@@ -557,6 +556,21 @@ def _zenith_outside_share(models, needed, images, stratum) -> ee.Image:
     return stratum.remap(codes, values, 0)
 
 
+def _resolve_mask_unassessed(status: bool, mask_unassessed: bool | None) -> bool:
+    """Return the effective ``mask_unassessed``: None follows ``status``; True needs ``status``.
+
+    Examples
+    --------
+    >>> _resolve_mask_unassessed(True, None), _resolve_mask_unassessed(False, None)
+    (True, False)
+    """
+    if mask_unassessed is None:
+        return bool(status)
+    if mask_unassessed and not status:
+        raise ValueError("mask_unassessed needs the status band (status=True)")
+    return bool(mask_unassessed)
+
+
 def _warn_unassessed(sun_both_sides: int, mask_unassessed: bool) -> None:
     """Warn that classes 1-4 there are not assessable when they are kept (mask_unassessed off).
 
@@ -567,7 +581,7 @@ def _warn_unassessed(sun_both_sides: int, mask_unassessed: bool) -> None:
         warnings.warn(
             "risk_class keeps its 0.1 classes where the sun is on both sides of the tile; these "
             "pixels are not assessable (status bit sun_both_sides), not low risk. Use "
-            "mask_unassessed=True to mask them (the default from topocorr 0.3).",
+            "mask_unassessed=True (the default with status=True) to mask them.",
             UserWarning,
             stacklevel=3,
         )

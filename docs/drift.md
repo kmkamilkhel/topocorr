@@ -47,10 +47,11 @@ rests on a weaker basis.
 | 128 | `forest_loss` | caution | Hansen forest loss recorded in a year of the series (from 2001) |
 
 `topocorr.status.decode(value)` names the bits; `topocorr.status.assessable(value)` is False where a
-blocking bit is set. In 0.2, `risk_class` is computed as in 0.1; `diagnose(...,
-mask_unassessed=True)` masks it where a blocking bit is set, and this becomes the default in 0.3.
-Without the sun on both sides, pixels with a blocking bit already have risk class 0 (not
-assessable); with it, `diagnose` warns that the classes it keeps there are not low risk.
+blocking bit is set. From 0.3, `diagnose` masks `risk_class` where a blocking bit is set
+(`mask_unassessed`, by default on with the `status` band). `diagnose(..., mask_unassessed=False)`
+keeps the 0.1 and 0.2 classes: without the sun on both sides, pixels with a blocking bit then have
+risk class 0 (not assessable); with it, `diagnose` warns that the classes it keeps there are not
+low risk.
 `diagnose(..., status=False)` leaves the `status` band out and returns the 0.1 output, which saves
 its computation on large maps.
 

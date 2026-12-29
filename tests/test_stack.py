@@ -286,6 +286,18 @@ def test_diagnose_warns_that_kept_classes_are_not_assessable():
         _warn_unassessed(0, mask_unassessed=False)
 
 
+def test_mask_unassessed_default_follows_status():
+    from topocorr.artefact import _resolve_mask_unassessed
+
+    assert _resolve_mask_unassessed(True, None) is True
+    assert _resolve_mask_unassessed(False, None) is False
+    assert _resolve_mask_unassessed(True, False) is False
+    assert _resolve_mask_unassessed(False, False) is False
+    assert _resolve_mask_unassessed(True, True) is True
+    with pytest.raises(ValueError, match="status band"):
+        _resolve_mask_unassessed(False, True)
+
+
 def test_share_bracket_includes_the_between_sample_spread():
     from topocorr import artefact
 
