@@ -1,4 +1,5 @@
-"""The Zenodo draft script (.github/scripts/zenodo_draft.py): retries after HTTP 5xx answers."""
+"""The Zenodo draft script (.github/scripts/zenodo_draft.py): retries after HTTP 5xx answers and
+the deposit metadata."""
 
 import importlib.util
 import io
@@ -73,3 +74,17 @@ def test_post_is_never_repeated(zd, monkeypatch):
     with pytest.raises(zd.ZenodoError, match="HTTP 500"):
         zd.call("POST", "https://zenodo.test/api/x", sleep=lambda s: None)
     assert seen == ["POST"]
+
+
+def test_metadata_version_has_no_leading_v(zd):
+    cff = {
+        "title": "topocorr",
+        "version": "0.3.0",
+        "date-released": "2026-12-29",
+        "authors": [{"family-names": "Mehmood", "given-names": "Kaleem"}],
+    }
+    md = zd.metadata(cff, "v0.3.0", "owner/topocorr")
+    assert md["version"] == "0.3.0"
+    assert md["publication_date"] == "2026-12-29"
+    assert md["related_identifiers"][0]["identifier"].endswith("/tree/v0.3.0")
+    assert zd.metadata(cff, "0.3.0", "owner/topocorr")["version"] == "0.3.0"
