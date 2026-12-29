@@ -6,6 +6,15 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- `diagnose(mask_unassessed=...)`: the default is now None, meaning True with the `status` band
+  (the default) and False with `status=False`. **This changes existing results:** the default
+  `diagnose` output masks `risk_class` where a blocking reason applies (risk class 0, and with the
+  sun on both sides of the tile also classes 1-4), and `tc_mask_unassessed` is 1. Other bands are
+  unchanged. `mask_unassessed=False` gives the 0.2 output; `status=False` still gives the 0.1
+  output.
+
 ### Fixed
 
 - Documentation of the share bracket (`share_low`, `share_high`) on the validation and drift pages
