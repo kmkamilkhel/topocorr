@@ -111,13 +111,13 @@ Sensors: Landsat 5, 7, 8 and 9 Collection 2 Level 2 and Sentinel-2 L2A. Default 
 
 ## Status
 
-Version 0.2.0: `collection`, `masks`, `fit` (stack model), `correct` (cosine, C, SCS+C per image;
+Version 0.3.0: `collection`, `masks`, `fit` (stack model), `correct` (cosine, C, SCS+C per image;
 SCS+C, C and statistical-empirical with the stack model), `diagnose` and `compare`, validated for
-Landsat 5, 7, 8 and 9. New in 0.2.0: an applicability `status` band in `diagnose`,
-`block_interval` (block-bootstrap intervals with measured coverage), ablation variants, a common
-mask and block cross-validation in `compare`, and `fit(robust=False)`. The validation results from
-the method paper follow as documentation in 0.2.1; Sentinel-2 validation and break checks at sensor
-switches follow in 0.4.
+Landsat 5, 7, 8 and 9. New in 0.3.0: `diagnose` masks `risk_class` by default where the test is not
+assessable (`mask_unassessed=False` gives the 0.2 output), and `block_sd` widens the drift-share
+bracket by how c varies between places in a tile. `fit` is unchanged. The validation results from
+the method paper follow in a later documentation release; Sentinel-2 validation and break checks at
+sensor switches follow in 0.4.
 Documentation: https://kmkamilkhel.github.io/topocorr/
 
 ## Installation

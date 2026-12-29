@@ -35,6 +35,6 @@ not from the forest.
 |---|---|
 | 0.1 (released) | Landsat 5, 7, 8 and 9 Collection 2 Level 2: `collection`, `masks`, `fit`, `correct`, `diagnose`, `compare_export`, `compare` |
 | 0.2 (released) | Applicability status per pixel in `diagnose`; `block_interval`, block-bootstrap intervals with measured coverage; ablation variants, a common mask and block cross-validation in `compare`; `fit(robust=False)` |
-| 0.2.1 (documentation) | Validation results on the method paper's tiles, once its preprint is posted |
-| 0.3 (planned) | Share bracket that includes how c varies between places in a tile; `diagnose` defaults |
+| 0.3 (released) | `diagnose` masks `risk_class` by default where the test is not assessable; `block_sd`, a share bracket that includes how c varies between places in a tile |
+| Later documentation release | Validation results on the method paper's tiles, once its preprint is posted |
 | 0.4 (planned) | Sentinel-2 L2A harmonisation and break checks at sensor switches |
