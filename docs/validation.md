@@ -51,7 +51,9 @@ found more:
 The bracket therefore understates the uncertainty of c, most at high sun, for models of `fit` as
 well as for models fitted to one fixed set of points, and it leaves out how c departs locally from
 the tile's curve. Read it, and
-`unstable_c`, as a caution, not a complete test.
+`unstable_c`, as a caution, not a complete test. From 0.3, `block_sd` adds the variation of c
+between places, measured from the compare points, to the bracket (see
+[Comparing methods](compare.md)).
 
 ## Earth Engine against an independent NumPy path
 
@@ -72,7 +74,8 @@ Copernicus GLO-30 tiles).
 
 - NDVI drift checks (above): use NIRv or EVI.
 - The `share_low`-`share_high` bracket can understate the uncertainty of c, most at high sun, and
-  leaves out local departures of c from the tile's curve (above).
+  leaves out local departures of c from the tile's curve (above); `block_sd` widens it by the
+  variation of c between places.
 - Stage 2 weights each image by the sampling variance of its own c, which is computed from the same
   fitted slope as c, so images whose c came out low weigh slightly more. The curves therefore sit
   slightly low, more so with fewer sample pixels per stratum.

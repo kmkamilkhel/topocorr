@@ -42,6 +42,7 @@ import warnings
 from collections.abc import Mapping
 
 import ee
+import numpy as np
 
 from . import flags as _flags
 from . import status as _status
@@ -86,37 +87,79 @@ BRACKET_SE = 2.0 * math.sqrt(1.0 + BETWEEN_SAMPLE_RATIO**2)
 between-sample spread added to the curve's own error, ``2 sqrt(1 + r²)``."""
 
 
-def _curve_value(curve: Curve, zenith: ee.Number, k_se: float = 0.0) -> ee.Number:
-    """c(θz) + k_se · se(θz), evaluated in Earth Engine (held at the fitted range's edges)."""
+def _bracket_terms(model: StackModel, band: str, code: int) -> tuple[np.ndarray, float]:
+    """Covariance and multiplier of the share bracket for the curve a stratum uses.
+
+    With a block covariance (:func:`topocorr.block_sd`): ``(cov + block_cov, 2)``, so the bracket
+    is c ± 2 √(se² + sd²); otherwise ``(cov, BRACKET_SE)``, c ± 3.6 se. Both matrices are
+    covariances of the curve's coefficients, so the variance they give is never negative.
+    """
+    curve = model.curve(band, code)
+    cov = np.asarray(curve.cov, dtype="float64")
+    block = model.block_cov.get(band, {}).get(model.used[band][int(code)])
+    if block is None:
+        return cov, BRACKET_SE
+    return cov + np.asarray(block, dtype="float64"), 2.0
+
+
+def _bracket_kind(models: Mapping[str, StackModel]) -> str:
+    """'se+block' when at least one curve of the models has a block covariance, else 'se'."""
+    has = any(cov for m in models.values() for cov in m.block_cov.values())
+    return "se+block" if has else "se"
+
+
+def _bracket_half_width(
+    model: StackModel, band: str, code: int, zenith: float | np.ndarray
+) -> float | np.ndarray:
+    """Half-width of the share bracket in c at a solar zenith (NumPy, as :func:`diagnose`)."""
+    curve = model.curve(band, code)
+    cov, k = _bracket_terms(model, band, code)
+    x = np.clip(np.asarray(zenith, dtype="float64"), curve.zmin, curve.zmax) - curve.center
+    v = np.vander(np.atleast_1d(x / curve.scale), curve.degree + 1, increasing=True)
+    out = k * np.sqrt(np.maximum(np.einsum("ij,jk,ik->i", v, cov, v), 0.0))
+    return float(out[0]) if np.ndim(zenith) == 0 else out
+
+
+def _curve_value(
+    curve: Curve, zenith: ee.Number, k: float = 0.0, cov: np.ndarray | None = None
+) -> ee.Number:
+    """c(θz) + k · √(vᵀ cov v), evaluated in Earth Engine (held at the fitted range's edges).
+
+    ``cov`` defaults to the curve's own coefficient covariance (k · se(θz)).
+    """
     x = zenith.max(curve.zmin).min(curve.zmax).subtract(curve.center).divide(curve.scale)
-    powers = [ee.Number(1)] + [x.pow(k) for k in range(1, len(curve.coef))]
+    powers = [ee.Number(1)] + [x.pow(n) for n in range(1, len(curve.coef))]
     value = ee.Number(0)
     for a, p in zip(curve.coef, powers, strict=True):
         value = value.add(p.multiply(a))
-    if k_se:
+    if k:
+        matrix = curve.cov if cov is None else cov
         var = ee.Number(0)
         for i, pi in enumerate(powers):
             for j, pj in enumerate(powers):
-                var = var.add(pi.multiply(pj).multiply(curve.cov[i][j]))
-        value = value.add(var.max(0).sqrt().multiply(k_se))
+                var = var.add(pi.multiply(pj).multiply(float(matrix[i][j])))
+        value = value.add(var.max(0).sqrt().multiply(k))
     return value
 
 
-def _c_image(model: StackModel, band: str, stratum: ee.Image, zenith: ee.Number, k_se: float):
-    """C of one band per pixel.
+def _c_image(model: StackModel, band: str, stratum: ee.Image, zenith: ee.Number, side: int):
+    """C of one band per pixel: the central curve (side 0) or the bracket's low or high end (∓1).
 
-    Masked where the stratum has no usable curve, or where the central c (k_se = 0) is negative.
-    The bracket values (k_se != 0) are clamped at 0 instead, so that the bracket never removes an
-    observation that the central estimate uses.
+    Masked where the stratum has no usable curve, or where the central c is negative. The
+    bracket values are clamped at 0 instead, so that the bracket never removes an observation
+    that the central estimate uses.
     """
     codes = [code for code in model.codes if model.used[band][code] is not None]
     central = [_curve_value(model.curve(band, code), zenith) for code in codes]
     # Stratum -1 never occurs; it keeps the lists non-empty.
     c0 = stratum.remap([*codes, -1], [*central, -999]).unmask(-999)
     valid = c0.gte(0)
-    if not k_se:
+    if not side:
         return c0.updateMask(valid)
-    shifted = [_curve_value(model.curve(band, code), zenith, k_se) for code in codes]
+    shifted = []
+    for code in codes:
+        cov, k = _bracket_terms(model, band, code)
+        shifted.append(_curve_value(model.curve(band, code), zenith, side * k, cov))
     c = stratum.remap([*codes, -1], [*shifted, 0]).unmask(0).max(0)
     return c.updateMask(valid)
 
@@ -196,7 +239,11 @@ def diagnose(
     ee.Image
         Bands :data:`OUTPUT_BANDS` (without ``status`` when ``status=False``) on the 30 m grid
         of the first image; properties
-        ``tc_index``, ``tc_harmonics``, ``tc_min_obs``, ``tc_mask_unassessed`` and
+        ``tc_index``, ``tc_harmonics``, ``tc_min_obs``, ``tc_mask_unassessed``, ``tc_bracket``
+        (with ``status``: "se+block" when at least one curve of the models has a block
+        covariance from :func:`topocorr.block_sd`, so the share bracket is c ± 2 √(se² + sd²)
+        for the curves that have one; "se" when the bracket is c ± :data:`BRACKET_SE` se
+        throughout) and
         ``tc_sun_both_sides`` (1 when a
         model's images have the sun north of the tile in some images and south of it in others,
         :attr:`topocorr.StackModel.sun_both_sides`; ``diagnose`` then warns, as the
@@ -238,7 +285,7 @@ def diagnose(
         stratum = strata_image(strata, ter.select("slope"), edges)
         return zenith, ci, usable, stratum
 
-    def factors(image: ee.Image, zenith, ci, stratum, k_se: float):
+    def factors(image: ee.Image, zenith, ci, stratum, side: int):
         cos_z = zenith.multiply(_DEG).cos()
         sensor = ee.String(image.get("tc_sensor"))
         out = {}
@@ -246,7 +293,7 @@ def diagnose(
             per_family = []
             for family, m in models.items():
                 members = [s for s, f in SENSOR_FAMILIES.items() if f == family] or [family]
-                c = _c_image(m, b, stratum, zenith, k_se)
+                c = _c_image(m, b, stratum, zenith, side)
                 per_family.append((ee.List(members).contains(sensor), c))
             c = ee.Image.constant(-999).updateMask(0)
             for is_family, c_family in reversed(per_family):
@@ -257,9 +304,9 @@ def diagnose(
     def per_image(image: ee.Image) -> ee.Image:
         image = ee.Image(image)
         zenith, ci, usable, stratum = geometry_of(image)
-        f = factors(image, zenith, ci, stratum, 0.0)
-        f_lo = factors(image, zenith, ci, stratum, -BRACKET_SE)
-        f_hi = factors(image, zenith, ci, stratum, BRACKET_SE)
+        f = factors(image, zenith, ci, stratum, 0)
+        f_lo = factors(image, zenith, ci, stratum, -1)
+        f_hi = factors(image, zenith, ci, stratum, 1)
         t = ee.Number(image.get("system:time_start")).divide(_MS_PER_YEAR).add(1970)
         terms = [ee.Image.constant(1).rename("constant")]
         for k in range(1, harmonics + 1):
@@ -389,6 +436,7 @@ def diagnose(
             risk = risk.updateMask(status_band.bitwiseAnd(_status.BLOCKING).eq(0))
         extra = [status_band]
         properties["tc_mask_unassessed"] = int(bool(mask_unassessed))
+        properties["tc_bracket"] = _bracket_kind(models)
     return ee.Image.cat(
         [
             obs_t.rename("observed_trend"),

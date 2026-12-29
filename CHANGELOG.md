@@ -15,6 +15,15 @@ uses [Semantic Versioning](https://semver.org/).
   unchanged. `mask_unassessed=False` gives the 0.2 output; `status=False` still gives the 0.1
   output.
 
+### Added
+
+- `block_sd(model, tables, block_km=5, n_boot=100)`: the variation of each c(θz) curve between
+  places, from spatial block resamples of the compare points, stored in the model as a covariance
+  of the curve coefficients (`StackModel.block_cov`, saved with the model). With it, `diagnose`
+  brackets the drift share with c ± 2 √(se² + sd²) instead of c ± 3.6 se; property `tc_bracket`
+  ("se" or "se+block"). Models without it behave as before, and their saved form and `id` are
+  unchanged.
+
 ### Fixed
 
 - Documentation of the share bracket (`share_low`, `share_high`) on the validation and drift pages

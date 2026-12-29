@@ -34,6 +34,8 @@
 
 ::: topocorr.block_interval
 
+::: topocorr.block_sd
+
 ## Flags
 
 ::: topocorr.flags

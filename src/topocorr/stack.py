@@ -356,6 +356,13 @@ class StackModel:
     used : dict
         ``used[band][code]`` = the code of the curve a stratum uses (its own, its land cover's)
         or None (not assessable).
+    block_cov : dict
+        ``block_cov[band][code]`` = covariance of the curve's coefficients over spatial block
+        resamples (same form as :attr:`Curve.cov`), keyed like :attr:`curves`; added by
+        :func:`topocorr.block_sd`, empty otherwise. :func:`topocorr.diagnose` then widens the
+        share bracket by it.
+    block_info : dict or None
+        How :func:`topocorr.block_sd` computed ``block_cov`` (None without it).
     """
 
     bands: tuple[str, ...]
@@ -366,6 +373,8 @@ class StackModel:
     curves: dict[str, dict[int, Curve]] = field(default_factory=dict)
     used: dict[str, dict[int, int | None]] = field(default_factory=dict)
     strata_image: object = field(default=None, repr=False, compare=False)
+    block_cov: dict[str, dict[int, tuple[tuple[float, ...], ...]]] = field(default_factory=dict)
+    block_info: dict | None = None
 
     @classmethod
     def build(
@@ -486,6 +495,8 @@ class StackModel:
         h = hashlib.sha1(json.dumps(self.settings, sort_keys=True, default=str).encode())
         h.update(json.dumps([im["id"] for im in self.images]).encode())
         h.update(np.ascontiguousarray(self.sums).tobytes())
+        if self.block_info is not None:  # models without a block covariance keep their 0.2 id
+            h.update(json.dumps(self._block_dict(), sort_keys=True).encode())
         return h.hexdigest()[:12]
 
     def summary(self) -> str:
@@ -524,9 +535,22 @@ class StackModel:
         return total > 0 and min(north, south) >= SUN_SIDE_SHARE * total
 
     # ---- saving ----
-    def to_dict(self) -> dict:
-        """Plain dictionary (JSON-ready); the stage-2 curves are rebuilt on loading."""
+    def _block_dict(self) -> dict:
         return {
+            "block_cov": {
+                band: {str(code): [list(r) for r in cov] for code, cov in by_code.items()}
+                for band, by_code in self.block_cov.items()
+            },
+            "block_sd": self.block_info,
+        }
+
+    def to_dict(self) -> dict:
+        """Plain dictionary (JSON-ready); the stage-2 curves are rebuilt on loading.
+
+        ``block_cov`` and ``block_sd`` are written only for a model from
+        :func:`topocorr.block_sd`, so other models give the same dictionary as in 0.2.
+        """
+        out = {
             "format": "topocorr stack model",
             "version": MODEL_VERSION,
             "bands": list(self.bands),
@@ -535,6 +559,9 @@ class StackModel:
             "sums": self.sums.tolist(),
             "settings": self.settings,
         }
+        if self.block_info is not None:
+            out.update(self._block_dict())
+        return out
 
     def to_json(self, path: str | Path) -> Path:
         """Save the model as JSON; :func:`load_model` reads it back."""
@@ -549,9 +576,19 @@ class StackModel:
             raise ValueError("not a topocorr stack model")
         if int(d.get("version", 0)) > MODEL_VERSION:
             raise ValueError(f"model format {d['version']} is newer than this topocorr")
-        return cls.build(
+        model = cls.build(
             d["bands"], d["codes"], list(d["images"]), np.asarray(d["sums"]), dict(d["settings"])
         )
+        if d.get("block_sd") is not None:
+            model.block_cov = {
+                band: {
+                    int(code): tuple(tuple(float(v) for v in r) for r in cov)
+                    for code, cov in by_code.items()
+                }
+                for band, by_code in d.get("block_cov", {}).items()
+            }
+            model.block_info = dict(d["block_sd"])
+        return model
 
 
 def load_model(path: str | Path) -> StackModel:

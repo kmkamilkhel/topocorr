@@ -15,10 +15,14 @@ the sums of each block are computed once and each resample only reruns stage 2.
 The interval is around a model fitted from the compare points, not around the saved model behind a
 :func:`topocorr.diagnose` map, which was fitted on a different sample; the result reports the same
 contrast with the saved model beside the interval.
+
+:func:`block_sd` uses the same block resamples to measure how much each c(θz) curve varies with the
+places sampled, and stores it in the stack model for the share bracket of :func:`topocorr.diagnose`.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import warnings
 from collections.abc import Mapping, Sequence
 
@@ -36,6 +40,10 @@ MIN_BLOCKS = 6
 """Fewest blocks per aspect group before :func:`block_interval` warns. On a synthetic tile the 95 %
 drift interval covered the known value in 89 % of 100 samples with 4 blocks, 93 % with 6 and
 95-96 % with 9 to 20 (see the compare docs); 9 or more blocks are better where the tile allows."""
+
+MIN_SD_BLOCKS = 9
+"""Fewest spatial blocks before :func:`block_sd` warns: with fewer, block resamples are often too
+narrow (see :data:`MIN_BLOCKS`)."""
 
 _M_PER_DEG = 111_320.0
 
@@ -317,6 +325,199 @@ def block_interval(
         "block_km": None if blocks is not None else float(block_km),
         "index": index,
     }
+
+
+def _coef_cov(coefs: Sequence[Sequence[float]], degree: int, need: int):
+    """Covariance of the resample coefficients that have the saved curve's degree, or None.
+
+    Resamples with no curve, or a curve of another degree (a lower degree when the usable images
+    span a narrow zenith range), are left out; with fewer than ``need`` left, there is none.
+
+    Examples
+    --------
+    >>> _coef_cov([(1.0, 0.0), (3.0, 2.0), (0.8,)], 1, 2)
+    ((2.0, 2.0), (2.0, 2.0))
+    >>> _coef_cov([(1.0, 0.0), (0.8,)], 1, 2) is None
+    True
+    """
+    kept = np.array([c for c in coefs if len(c) == degree + 1], dtype="float64")
+    if kept.shape[0] < max(need, 2):
+        return None
+    cov = np.atleast_2d(np.cov(kept, rowvar=False, ddof=1))
+    return tuple(tuple(float(v) for v in row) for row in cov)
+
+
+def block_sd(
+    model: StackModel,
+    tables: Mapping,
+    *,
+    block_km: float = 5.0,
+    blocks: Sequence[int] | np.ndarray | None = None,
+    n_boot: int = 100,
+    min_pixels: int = 50,
+    min_resamples: int | None = None,
+    seed: int = 0,
+    progress: bool = False,
+) -> StackModel:
+    """Add to a stack model how much its c(θz) curves vary with the places sampled.
+
+    The compare points (the tables of :func:`topocorr.compare_export`, the same points in every
+    image) are grouped into square spatial blocks; each of ``n_boot`` resamples draws blocks with
+    replacement and refits every curve from those blocks (stage 1 and stage 2, as
+    :func:`topocorr.fit`). The covariance of the refitted curves' coefficients is stored per band
+    and curve in :attr:`StackModel.block_cov`, in the same form as the curve's own ``cov``.
+    :func:`topocorr.diagnose` then brackets the drift share with c ± 2 √(se² + sd²), where sd² is
+    that covariance evaluated at the image's solar zenith as se² is from ``cov``; a variance
+    computed this way is never negative. Curves without a block covariance keep
+    c ± :data:`topocorr.artefact.BRACKET_SE` se. A resample that gives no curve, or a curve of
+    another degree than the saved one (a lower degree when the usable images span a narrow zenith
+    range), is left out of that curve's covariance; a curve with fewer than ``min_resamples``
+    usable resamples gets none. Beyond the solar zenith range of the tables' images, the
+    covariance extrapolates as the curve's own ``cov`` does (both are held at the saved curve's
+    range).
+
+    The spread between blocks is the variation of c between places, which does not shrink with
+    more points per stratum, so the covariance is not scaled for the number of points: tables
+    with fewer points per stratum than the model's sample give a covariance from fewer points,
+    left as it is (``diagnose`` then rather overstates sd). ``block_sd`` warns in that case.
+
+    Parameters
+    ----------
+    model : StackModel
+        The saved model whose bracket is widened (usually ``tables["model"]``, or a model fitted
+        with :func:`topocorr.fit` on the same collection).
+    tables : dict
+        From :func:`topocorr.load_tables`.
+    block_km : float
+        Side of the square spatial blocks, from the points' coordinates (as
+        :func:`block_interval`).
+    blocks : array of int, optional
+        A block id per point instead of ``block_km`` (for tables without coordinates).
+    n_boot : int
+        Block resamples.
+    min_pixels : int
+        Fewest points of a stratum for an image to enter stage 2 in the refits (as
+        :func:`block_interval`).
+    min_resamples : int, optional
+        Fewest resamples, per curve, that give a curve of the saved curve's degree; with fewer,
+        the curve gets no block covariance (default: half of ``n_boot``, at least 10).
+    seed : int
+        Seed of the resampling.
+    progress : bool
+        Show a progress bar over the resamples.
+
+    Returns
+    -------
+    StackModel
+        A copy of ``model`` with :attr:`StackModel.block_cov` and
+        :attr:`StackModel.block_info` (``block_km``, ``blocks``, ``n_boot``, ``min_pixels``,
+        ``min_resamples``, ``seed``, ``points_per_stratum`` (median fit points per stratum in the
+        tables), ``samples_per_stratum`` (the model's), ``scaled`` (always False), ``curves``
+        (curves with a block covariance) and ``curves_without`` (curves left with the released
+        bracket)).
+        Saved with :meth:`StackModel.to_json`, the covariance is kept.
+
+    Warns
+    -----
+    UserWarning
+        Fewer than :data:`MIN_SD_BLOCKS` blocks; fewer points per stratum in the tables than the
+        model's ``samples_per_stratum``; curves left without a block covariance.
+    """
+    if int(n_boot) < 2:
+        raise ValueError("n_boot must be at least 2")
+    need = int(min_resamples) if min_resamples is not None else max(10, int(n_boot) // 2)
+    a = _arrays(tables)
+    st = a["static"]
+    codes = list(model.codes)
+    point_codes = st["stratum"].astype(int)
+    fit = _fit_points(a, model)
+    bands = [b for b in model.bands if b in a["data"]]
+    if not fit.any():
+        raise ValueError(
+            "the tables have no usable fit points (none in the model's strata, slope range and, "
+            "for worldcover-density models, without forest loss)"
+        )
+    if blocks is None:
+        block_raw = _block_ids(st, block_km)
+    else:
+        block_raw = np.asarray(blocks).astype(int)
+        if block_raw.shape != point_codes.shape:
+            raise ValueError("blocks must give one id per point")
+    _, block = np.unique(block_raw[fit], return_inverse=True)
+    full_block = np.zeros(point_codes.size, dtype=int)
+    full_block[fit] = block
+    n_blocks = int(block.max()) + 1 if block.size else 0
+    if n_blocks < MIN_SD_BLOCKS:
+        warnings.warn(
+            f"only {n_blocks} spatial blocks (fewer than {MIN_SD_BLOCKS}): the block covariance "
+            "of c from few blocks is often too small",
+            UserWarning,
+            stacklevel=2,
+        )
+    per_stratum = [int((fit & (point_codes == c)).sum()) for c in codes]
+    points = float(np.median([n for n in per_stratum if n > 0])) if any(per_stratum) else 0.0
+    samples = int(model.settings.get("samples_per_stratum", 0))
+    if points < samples:
+        warnings.warn(
+            f"the tables have a median of {points:g} fit points per stratum, fewer than the "
+            f"model's samples_per_stratum ({samples}); the block covariance is left unscaled "
+            "(the variation of c between places does not shrink with more points)",
+            UserWarning,
+            stacklevel=2,
+        )
+
+    sums_blocks = _block_sums(a, fit, full_block, codes, bands)[:n_blocks]
+    images = _table_images(tables)
+    settings = {**model.settings, "min_pixels": int(min_pixels)}
+    coefs: dict[str, dict[int, list]] = {b: {key: [] for key in model.curves[b]} for b in bands}
+    rng = np.random.default_rng(seed)
+    loop = range(int(n_boot))
+    if progress:
+        from tqdm.auto import tqdm
+
+        loop = tqdm(loop, desc="block resamples", unit="resample")
+    for _ in loop:
+        counts = np.bincount(rng.integers(0, n_blocks, n_blocks), minlength=n_blocks)
+        sums = np.tensordot(counts.astype(float), sums_blocks, axes=(0, 0))
+        refit = StackModel.build(bands, codes, images, sums, settings)
+        for b in bands:
+            for key, curves in coefs[b].items():
+                cv = refit.curves[b].get(key)
+                if cv is not None:
+                    curves.append(cv.coef)
+
+    block_cov: dict[str, dict[int, tuple]] = {}
+    without = []
+    for b in bands:
+        block_cov[b] = {}
+        for key, found in coefs[b].items():
+            cov = _coef_cov(found, model.curves[b][key].degree, need)
+            if cov is None:
+                without.append(f"{b} {key}")
+            else:
+                block_cov[b][key] = cov
+    if without:
+        warnings.warn(
+            f"{len(without)} curve(s) have fewer than {need} resamples with a curve of their "
+            f"degree and keep the c ± 3.6 se bracket: {', '.join(without[:10])}"
+            + (" ..." if len(without) > 10 else ""),
+            UserWarning,
+            stacklevel=2,
+        )
+    info = {
+        "block_km": None if blocks is not None else float(block_km),
+        "blocks": n_blocks,
+        "n_boot": int(n_boot),
+        "min_pixels": int(min_pixels),
+        "min_resamples": need,
+        "seed": int(seed),
+        "points_per_stratum": points,
+        "samples_per_stratum": samples,
+        "scaled": False,
+        "curves": sum(len(v) for v in block_cov.values()),
+        "curves_without": len(without),
+    }
+    return dataclasses.replace(model, block_cov=block_cov, block_info=info)
 
 
 def _drift_series(a, model, cols, names, index):

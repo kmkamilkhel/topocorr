@@ -159,3 +159,35 @@ aspect group where the tile allows it. In this run more blocks meant smaller blo
 samples a coverage is known to about 5 percentage points, and the result comes from one synthetic
 tile; real tiles with stronger spatial clustering of c, or fewer points per stratum, may need more
 blocks.
+
+## A share bracket that includes the variation of c between places
+
+The `share_low`-`share_high` bracket of `diagnose` repeats the drift artefact with c ± 3.6 standard
+errors of the stage-2 curve. Curves refitted on other places of the same tile can differ by more
+(see [Validation](validation.md)). `block_sd(model, tables)` measures that variation from the
+compare points and stores it in the model:
+
+```python
+tables = topocorr.load_tables("kalam_compare_l5.json")
+model = topocorr.block_sd(tables["model"], tables, block_km=5, n_boot=100)
+model.to_json("kalam_l5_model_block.json")  # keeps the block covariance
+out = topocorr.diagnose(images, model, index="nirv")  # tc_bracket = "se+block"
+```
+
+Each resample draws 5 km blocks of points with replacement and refits every curve, as
+`block_interval` does. The covariance of the refitted curves' coefficients is stored per band and
+curve (`model.block_cov`), in the same form as the curve's own coefficient covariance, and
+`diagnose` brackets the drift share with c ± 2 √(se² + sd²), where sd² is that covariance evaluated
+at the image's solar zenith. The variance is therefore never negative. The new bracket is usually
+wider than c ± 3.6 se, but it can be narrower where c varies little between places.
+
+- The covariance is not scaled for the number of points: the variation of c between places does
+  not shrink with more points per stratum. Tables with fewer points per stratum than the model's
+  sample give it from fewer points, and `block_sd` says so in a warning.
+- A resample that gives no curve, or a curve of another degree than the saved one (a lower degree
+  when its usable images span a narrow zenith range), is left out of that curve's covariance. A
+  curve with fewer usable resamples than `min_resamples` (by default half of `n_boot`) keeps the
+  c ± 3.6 se bracket, with a warning naming it.
+- `block_sd` warns below 9 blocks, where block resamples are often too narrow.
+- Models without a block covariance, including all models from 0.1 and 0.2, keep the c ± 3.6 se
+  bracket; `tc_bracket` (with the status band) says which bracket a map used.

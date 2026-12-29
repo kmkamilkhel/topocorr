@@ -246,3 +246,27 @@ def test_wide_bracket_never_removes_central_observations(setup):
     ok = np.isfinite(share)
     assert np.all(d1["share_low"][IN][ok] <= share[ok] + 1e-6)
     assert np.all(share[ok] <= d1["share_high"][IN][ok] + 1e-6)
+
+
+def test_block_cov_enters_the_bracket_in_the_same_form(setup):
+    """block_cov = (BRACKET_SE² / 4 - 1) cov gives 2 √(se² + sd²) = 3.6 se: the 0.2 bracket."""
+    import dataclasses
+
+    import topocorr
+    from topocorr.artefact import BRACKET_SE
+
+    elev, images, model = setup
+    factor = BRACKET_SE**2 / 4 - 1
+    block_cov = {
+        band: {code: tuple(tuple(factor * v for v in row) for row in cv.cov)
+               for code, cv in curves.items()}
+        for band, curves in model.curves.items()
+    }  # fmt: skip
+    with_block = dataclasses.replace(model, block_cov=block_cov, block_info={"test": True})
+    released = topocorr.diagnose(images, model, dem=elev, min_obs=30)
+    widened = topocorr.diagnose(images, with_block, dem=elev, min_obs=30)
+    assert released.get("tc_bracket").getInfo() == "se"
+    assert widened.get("tc_bracket").getInfo() == "se+block"
+    d0, d1 = syn.fetch(released, N, margin=1), syn.fetch(widened, N, margin=1)
+    for band in ("share_low", "share_high", "drift_share", "status"):
+        np.testing.assert_allclose(d1[band][IN], d0[band][IN], rtol=1e-5, atol=1e-6)

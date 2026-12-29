@@ -15,7 +15,7 @@ from .artefact import diagnose
 from .comparison import compare, load_tables
 from .comparison_export import compare_export
 from .correction import correct, normalized_difference
-from .interval import block_interval
+from .interval import block_interval, block_sd
 from .masking import masks
 from .model import fit
 from .sensors import collection
@@ -27,6 +27,7 @@ __all__ = [
     "StackModel",
     "__version__",
     "block_interval",
+    "block_sd",
     "collection",
     "compare",
     "compare_export",
