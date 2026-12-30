@@ -1,10 +1,12 @@
 # Citation
 
-Please cite the version you used. Version 0.2.0:
+Please cite the version you used. Version 0.3.0:
 
 > Mehmood, K. (2026). *topocorr: terrain illumination correction and illumination-artefact tests
-> for Landsat time series in Google Earth Engine* (v0.2.0) [Computer software]. Zenodo.
-> <https://doi.org/10.5281/zenodo.24816064>
+> for Landsat time series in Google Earth Engine* (v0.3.0) [Computer software]. Zenodo.
+> <https://doi.org/10.5281/zenodo.25763811>
+
+Version 0.2.0: <https://doi.org/10.5281/zenodo.24816064>
 
 Version 0.1.0: <https://doi.org/10.5281/zenodo.24195255>
 

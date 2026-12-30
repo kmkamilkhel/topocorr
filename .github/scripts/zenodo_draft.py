@@ -109,7 +109,7 @@ def metadata(cff: dict, tag: str, repo: str) -> dict:
         "creators": creators,
         "access_right": "open",
         "license": str(cff.get("license", "MIT")).lower(),
-        "version": tag,
+        "version": tag.removeprefix("v"),
         "publication_date": date,
         "keywords": list(cff.get("keywords", [])),
         "related_identifiers": [
